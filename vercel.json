@@ -1,0 +1,11 @@
+{
+  "framework": "vite",
+  "installCommand": "npm ci && npm --prefix server ci --include=dev",
+  "buildCommand": "npm --prefix server run build && npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/*.js": {
+      "maxDuration": 30
+    }
+  }
+}

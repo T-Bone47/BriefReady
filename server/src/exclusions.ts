@@ -1,0 +1,98 @@
+import type { Candidate } from './audit.js';
+
+// Keep the negation in the evidence. A single list is one quoted boundary.
+export const featureNames =
+  /\b(?:wholesale inquiry form|contact form|booking form|checkout|login|authentication|search filter|payment gateway|newsletter signup|book a call|admin panel|blog section|shopping cart|online payments?|payments?|sign[- ]?up|booking system|search|CMS|user accounts?|registration|chatbot|social login|live chat|blog|analytics|password reset|dark mode|subscriptions?|user profiles?|file uploads?)\b/gi;
+const item = String.raw`(?:(?:a|an|the|any)\s+)?` + featureNames.source;
+const list = item + String.raw`(?:(?:,\s*(?:(?:or|and)\s+)?|\s+(?:or|and|nor)\s+)` + item + ')*';
+const negative = String.raw`\b(?:no(?: need for)?|without|exclude|skip|avoid|remove|leave out|(?:do not|don['’]t|never) (?:include|add|need|want|build|use))\s+`;
+const suffix = String.raw`\s+(?:(?:is|are)\s+)?(?:excluded|out of scope|not required|not needed|not included|unnecessary)\b`;
+const boundary = new RegExp(
+  '(?:' + negative + list + '|' + list + suffix + '|\\bleave\\s+' + list + '\\s+out\\b)',
+  'gi',
+);
+const cue =
+  /\b(?:no|without|exclude|excluded|skip|avoid|remove|leave out|do not|don['’]t|never|out of scope|not required|not needed|not included|unnecessary)\b/i;
+const tentative = /\b(?:if|maybe|might|perhaps|possibly|optional|could|whether)\b/i;
+
+export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] {
+  const ranges = Array.from(text.matchAll(boundary)).filter((m) => {
+    const prior = text
+      .slice(0, m.index!)
+      .split(/[.!?;\n]/)
+      .pop()!;
+    const tail = text.slice(m.index! + m[0].length);
+    return (
+      !tentative.test(prior) && !/^\s*(?:\?|is required|is needed|is necessary|unless\b)/i.test(tail)
+    );
+  });
+  const entries = raw
+    .map((c) => ({ ...c }))
+    .filter((c) => {
+      if (!c.sourceQuote.trim() || !text.includes(c.sourceQuote)) return true;
+      // Keep the positive occurrence when another sentence disagrees.
+      const first = text.indexOf(c.sourceQuote);
+      const last = text.lastIndexOf(c.sourceQuote);
+      return !ranges.some(
+        (m) => first >= m.index! && last + c.sourceQuote.length <= m.index! + m[0].length,
+      );
+    })
+    .map((c) => {
+      if (!text.includes(c.sourceQuote) || c.status === 'missing') return c;
+      const hasCue = cue.test(c.sourceQuote) || /\bleave .+ out\b/i.test(c.sourceQuote);
+      const uncertain = tentative.test(c.sourceQuote) || c.sourceQuote.includes('?');
+      if (c.status === 'excluded' && (!hasCue || uncertain || !c.sourceQuote.trim())) {
+        return {
+          ...c,
+          status: 'unclear' as const,
+          reason: 'The quote does not establish a definite exclusion.',
+        };
+      }
+      if (hasCue && c.status === 'confirmed' && c.category !== 'Definition of Done')
+        return {
+          ...c,
+          status: 'unclear' as const,
+          reason: 'Check the negative wording before including this in scope.',
+        };
+      return c;
+    });
+  for (const m of ranges) {
+    if (
+      entries.some(
+        (c) => c.status === 'excluded' && text.includes(c.sourceQuote) && c.sourceQuote.includes(m[0]),
+      )
+    )
+      continue;
+    entries.push({
+      category: 'Features & Logic',
+      status: 'excluded',
+      sourceQuote: m[0],
+      reason: 'The client explicitly left this out of scope.',
+    });
+  }
+  const excluded = entries.filter(
+    (c) => c.status === 'excluded' && c.sourceQuote && text.includes(c.sourceQuote),
+  );
+  for (const x of excluded) {
+    const names = Array.from(x.sourceQuote.matchAll(featureNames), (m) => m[0].toLowerCase());
+    const opposing = entries.filter(
+      (c) =>
+        c !== x &&
+        c.status !== 'missing' &&
+        c.status !== 'excluded' &&
+        c.category === x.category &&
+        c.sourceQuote &&
+        text.includes(c.sourceQuote) &&
+        !cue.test(c.sourceQuote) &&
+        Array.from(c.sourceQuote.matchAll(featureNames), (m) => m[0].toLowerCase()).some((n) =>
+          names.includes(n),
+        ),
+    );
+    if (opposing.length)
+      for (const c of [x, ...opposing]) {
+        c.status = 'unclear';
+        c.reason = 'The client both mentioned and ruled out this feature. Confirm the final scope.';
+      }
+  }
+  return entries;
+}

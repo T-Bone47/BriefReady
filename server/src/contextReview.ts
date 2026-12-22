@@ -1,0 +1,64 @@
+import type { RequirementItem } from './brief.js';
+
+const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+export function invalidDate(quote: string) {
+  const iso = quote.match(/\b(\d{4})-(\d\d)-(\d\d)\b/);
+  const named = quote.match(
+    /\b(?:(\d{1,2})\s+((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)|((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\s+(\d{1,2}))(?:,?\s+(\d{4}))?\b/i,
+  );
+  if (!iso && !named) return false;
+  const day = Number(iso ? iso[3] : named![1] || named![4]);
+  // Allow a yearless February 29 without inventing a year in the report.
+  const year = Number(iso ? iso[1] : named![5] || 2000);
+  const month = iso
+    ? Number(iso[2])
+    : months.indexOf((named![2] || named![3]).slice(0, 3).toLowerCase()) + 1;
+  if (!iso && !month) return false;
+  return month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+// A verbatim match proves wording only. Check nearby qualifiers even when
+// the extractor returns a bare feature and omits the rest of the sentence.
+export function reviewContext(text: string, item: RequirementItem): string | undefined {
+  const quote = item.sourceQuote!;
+  const review = 'Check whether this is excluded, tentative or one of several alternatives.';
+  const timeline = item.category === 'Timeline';
+  if (timeline && invalidDate(quote)) return 'This calendar date is invalid. Ask for a corrected date.';
+  if (item.category === 'Content & Assets' && /\b(?:can|could|might|may)\b/i.test(quote))
+    return 'Confirm who has committed to supplying the content.';
+  if (item.category === 'Definition of Done') return;
+  if (
+    /^(?:no |without |exclude |do not |don't |don’t |never |not |avoid |remove |maybe |optional )/i.test(
+      quote,
+    )
+  )
+    return review;
+  const alternatives =
+    timeline ||
+    ['Features & Logic', 'Technical Constraint', 'Deliverable', 'Pages & Scope'].includes(
+      item.category,
+    );
+  if (alternatives && /\bor\b/i.test(quote)) return review;
+  const lower = text.toLowerCase();
+  const target = quote.toLowerCase();
+  for (let i = lower.indexOf(target); i !== -1; i = lower.indexOf(target, i + target.length)) {
+    if (/\w/.test(text[i - 1] || '') || /\w/.test(text[i + quote.length] || '')) continue;
+    const before = text
+      .slice(0, i)
+      .split(/[.!?;\n]/)
+      .pop()!;
+    const after = text.slice(i + quote.length);
+    if (
+      /\b(?:no|without|exclude|do not|don't|don’t|never|not|avoid|remove|skip|maybe|optional|instead of)\s+(?:(?:a|an|the|any|need|want|include|use|add|for|to)\s+)*$/i.test(
+        before,
+      ) ||
+      /^\s*(?:(?:is |are )?(?:optional|excluded|out of scope|not needed|not required|not included|unnecessary)|isn't needed)\b/i.test(
+        after,
+      )
+    )
+      return review;
+    if (alternatives && (/\bor\s+(?:(?:a|an|the|by|on)\s+)?$/i.test(before) || /^\s+or\b/i.test(after)))
+      return review;
+  }
+}

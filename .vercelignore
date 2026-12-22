@@ -1,0 +1,8 @@
+server/.env
+server/.env.*
+server/node_modules
+server/dist
+server/tests
+.env
+.env.*
+*.zip
