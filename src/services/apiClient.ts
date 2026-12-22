@@ -4,7 +4,7 @@ export function getConfiguredApiUrl() {
   const base =
     import.meta.env.VITE_API_URL?.trim() ??
     (import.meta.env.DEV ? 'http://localhost:3001' : window.location.origin);
-  return base.replace(/\/$/, '');
+  return base.replace(/\/+$/, '');
 }
 
 export async function checkBackendHealth(): Promise<BackendHealth> {
@@ -13,8 +13,10 @@ export async function checkBackendHealth(): Promise<BackendHealth> {
   try {
     if (!endpoint) throw Error();
     const res = await fetch(endpoint + '/api/health', { signal: AbortSignal.timeout(6000) });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) throw Error();
     const data = await res.json();
-    if (!res.ok || data.service !== 'briefready-api') throw Error();
+    if (data?.service !== 'briefready-api' || data?.status !== 'ok') throw Error();
     const geminiConfigured = data.geminiConfigured === true;
     return {
       reachable: true,
