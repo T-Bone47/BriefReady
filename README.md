@@ -1,6 +1,6 @@
 # BriefReady
 
-[Open the live app](https://briefready-hunters.vercel.app/) · [Team branches and file assignments](CONTRIBUTING.md)
+[Open the live app](https://briefready-hunters.vercel.app/)
 
 Team Hunters · Project scope review for freelancers and small teams
 
