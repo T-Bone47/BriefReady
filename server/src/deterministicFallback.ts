@@ -6,7 +6,7 @@ import type { RequirementCategory } from './brief.js';
 const month =
   '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
 const date = new RegExp(
-  '\\b(?:by|due|on|before|deadline:?|launch:?|or)\\s+(?:\\d{4}-\\d\\d-\\d\\d|(?:\\d{1,2}\\s+' +
+  '\\b(?:by|due(?:\\s+on)?|on|before|(?:target\\s+)?launch(?:\\s+date)?(?:\\s+is|:)?|deadline(?:\\s+is|:)?|or)\\s+(?:\\d{4}-\\d\\d-\\d\\d|(?:\\d{1,2}\\s+' +
     month +
     '|' +
     month +
@@ -22,6 +22,10 @@ const patterns: [RequirementCategory, RegExp][] = [
     'Pages & Scope',
     /\b(\d+[-\s]?pages?|(?:single|one)[- ]page|(?:pages|screens|sections):\s*[^.!?;\n]+)/gi,
   ],
+  [
+    'Pages & Scope',
+    /\b(?!(?:Use|Include|Add|Build|Create|No|Remove|Exclude)\s)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)*(?:(?:,[ \t]*(?:and[ \t]+)?|[ \t]+and[ \t]+)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)*)+[ \t]+(?:pages|screens|sections)\b/g,
+  ],
   ['Features & Logic', featureNames],
   [
     'Technical Constraint',
@@ -29,7 +33,7 @@ const patterns: [RequirementCategory, RegExp][] = [
   ],
   [
     'Content & Assets',
-    /\b(?:I|we|client|you|our team)(?:'ll|’ll| will| can)? (?:provide|supply|send|write|handle|own)(?: the| all| final| product| our)* (?:written copy|copy|text|content|photos|images|assets|logo|imagery)(?:(?:,| and| &) (?:the |all )?(?:copy|text|content|photos|images|assets|logo|imagery))*/gi,
+    /\b(?:I|we|client|you|our team)(?:'ll|’ll| will| can)? (?:provide|supply|send|write|handle|own)(?: the| all| final| product| our)* (?:written )?(?:copy|text|content|photos|images|assets|logo|imagery)(?:(?:,| and| &) (?:the |all )?(?:written )?(?:copy|text|content|photos|images|assets|logo|imagery))*/gi,
   ],
   ['Timeline', date],
   ['Timeline', /\b\d{4}-\d\d-\d\d\b/gi],
@@ -66,7 +70,7 @@ export function extractLocal(text: string): Candidate[] {
         .pop()!;
       const after = text.slice(match.index! + sourceQuote.length).split(/[.!;\n]/)[0];
       const excluded =
-        /\b(no|not|without|exclude|avoid|skip|don't|don’t|never|remove|except|maybe|might|optional|possibly|instead of|if)\b/i.test(
+        /\b(no|not|without|exclude|avoid|skip|don't|don’t|never|remove|drop|scrap|cancel|forget|except|maybe|might|optional|possibly|instead of|if)\b/i.test(
           before,
         ) ||
         /^\s*(?:\?|is optional|is not|isn't|not needed|later|tbd)/i.test(after) ||

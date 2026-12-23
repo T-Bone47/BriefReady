@@ -5,15 +5,22 @@ export const featureNames =
   /\b(?:wholesale inquiry form|contact form|booking form|checkout|login|authentication|search filter|payment gateway|newsletter signup|book a call|admin panel|blog section|shopping cart|online payments?|payments?|sign[- ]?up|booking system|search|CMS|user accounts?|registration|chatbot|social login|live chat|blog|analytics|password reset|dark mode|subscriptions?|user profiles?|file uploads?)\b/gi;
 const item = String.raw`(?:(?:a|an|the|any)\s+)?` + featureNames.source;
 const list = item + String.raw`(?:(?:,\s*(?:(?:or|and)\s+)?|\s+(?:or|and|nor)\s+)` + item + ')*';
-const negative = String.raw`\b(?:no(?: need for)?|without|exclude|skip|avoid|remove|leave out|(?:do not|don['’]t|never) (?:include|add|need|want|build|use))\s+`;
+const negative = String.raw`\b(?:no(?: need for)?|without|exclude|skip|avoid|remove|drop|scrap|cancel|forget|leave out|(?:do not|don['’]t|never) (?:include|add|need|want|build|use))\s+`;
 const suffix = String.raw`\s+(?:(?:is|are)\s+)?(?:excluded|out of scope|not required|not needed|not included|unnecessary)\b`;
 const boundary = new RegExp(
   '(?:' + negative + list + '|' + list + suffix + '|\\bleave\\s+' + list + '\\s+out\\b)',
   'gi',
 );
 const cue =
-  /\b(?:no|without|exclude|excluded|skip|avoid|remove|leave out|do not|don['’]t|never|out of scope|not required|not needed|not included|unnecessary)\b/i;
+  /\b(?:no|without|exclude|excluded|skip|avoid|remove|drop|scrap|cancel|forget|leave out|do not|don['’]t|never|out of scope|not required|not needed|not included|unnecessary)\b/i;
 const tentative = /\b(?:if|maybe|might|perhaps|possibly|optional|could|whether)\b/i;
+
+// A negated removal or a user action is not a scope reversal.
+function ambiguousRemoval(clause: string) {
+  return /\b(?:not|never|don['’]t|shouldn['’]t|mustn['’]t|cannot|can['’]t|avoid|can|able to|option to|ability to|users? to|customers? to|let users?|let customers?)\s+(?:remove|drop|scrap|cancel|forget|exclude|skip|avoid|leave out)\b/i.test(
+    clause,
+  );
+}
 
 export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] {
   const ranges = Array.from(text.matchAll(boundary)).filter((m) => {
@@ -23,7 +30,9 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
       .pop()!;
     const tail = text.slice(m.index! + m[0].length);
     return (
-      !tentative.test(prior) && !/^\s*(?:\?|is required|is needed|is necessary|unless\b)/i.test(tail)
+      !ambiguousRemoval(prior + m[0]) &&
+      !tentative.test(prior) &&
+      !/^\s*(?:\?|is required|is needed|is necessary|unless\b)/i.test(tail)
     );
   });
   const entries = raw
@@ -40,7 +49,14 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
     .map((c) => {
       if (!text.includes(c.sourceQuote) || c.status === 'missing') return c;
       const hasCue = cue.test(c.sourceQuote) || /\bleave .+ out\b/i.test(c.sourceQuote);
-      const uncertain = tentative.test(c.sourceQuote) || c.sourceQuote.includes('?');
+      const prior = text
+        .slice(0, text.indexOf(c.sourceQuote))
+        .split(/[.!?;\n]/)
+        .pop()!;
+      const uncertain =
+        tentative.test(c.sourceQuote) ||
+        c.sourceQuote.includes('?') ||
+        ambiguousRemoval(prior + c.sourceQuote);
       if (c.status === 'excluded' && (!hasCue || uncertain || !c.sourceQuote.trim())) {
         return {
           ...c,
@@ -70,11 +86,46 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
       reason: 'The client explicitly left this out of scope.',
     });
   }
+  const targetedReversal = /\b(?:remove|drop|scrap|cancel|forget)\b/i;
+  const discourseReversal =
+    /^(?:actually|never ?mind|on second thought|(?:i|we)(?:'ve| have)? changed (?:my|our) mind|instead(?!\s+of\b))[,:\s]*(?:i|we)?$/i;
+  const prevSentenceReversal =
+    /^\s*(?:actually[,\s]+)?(?:never ?mind|on second thought|(?:i|we)(?:'ve| have)? changed (?:my|our) mind)\s*[.!?]?\s*$/i;
+  const superseded = new Set<Candidate>();
   const excluded = entries.filter(
     (c) => c.status === 'excluded' && c.sourceQuote && text.includes(c.sourceQuote),
   );
   for (const x of excluded) {
+    const xPos = text.indexOf(x.sourceQuote);
+    const xClauseStart = Math.max(
+      text.lastIndexOf('.', xPos),
+      text.lastIndexOf('!', xPos),
+      text.lastIndexOf('?', xPos),
+      text.lastIndexOf(';', xPos),
+      text.lastIndexOf('\n', xPos),
+    );
+    const xClause = text.slice(xClauseStart + 1, xPos);
+    const prevSentenceEnd = xClauseStart;
+    const prevSentenceStart =
+      prevSentenceEnd > 0
+        ? Math.max(
+            text.lastIndexOf('.', prevSentenceEnd - 1),
+            text.lastIndexOf('!', prevSentenceEnd - 1),
+            text.lastIndexOf('?', prevSentenceEnd - 1),
+            text.lastIndexOf(';', prevSentenceEnd - 1),
+            text.lastIndexOf('\n', prevSentenceEnd - 1),
+          )
+        : -1;
+    const prevSentence =
+      prevSentenceEnd > 0 ? text.slice(prevSentenceStart + 1, prevSentenceEnd + 1) : '';
+    const isReversal =
+      targetedReversal.test(x.sourceQuote) ||
+      discourseReversal.test(xClause.trim()) ||
+      (xClause.trim() === '' && prevSentenceReversal.test(prevSentence));
     const names = Array.from(x.sourceQuote.matchAll(featureNames), (m) => m[0].toLowerCase());
+    const laterMention = Array.from(text.slice(xPos + x.sourceQuote.length).matchAll(featureNames)).some(
+      (m) => names.includes(m[0].toLowerCase()),
+    );
     const opposing = entries.filter(
       (c) =>
         c !== x &&
@@ -88,11 +139,26 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
           names.includes(n),
         ),
     );
-    if (opposing.length)
-      for (const c of [x, ...opposing]) {
-        c.status = 'unclear';
-        c.reason = 'The client both mentioned and ruled out this feature. Confirm the final scope.';
+    if (opposing.length) {
+      if (
+        isReversal &&
+        !laterMention &&
+        opposing.every(
+          (c) =>
+            text.indexOf(c.sourceQuote) < xPos &&
+            Array.from(c.sourceQuote.matchAll(featureNames)).every((m) =>
+              names.includes(m[0].toLowerCase()),
+            ),
+        )
+      ) {
+        for (const c of opposing) superseded.add(c);
+      } else {
+        for (const c of [x, ...opposing]) {
+          c.status = 'unclear';
+          c.reason = 'The client both mentioned and ruled out this feature. Confirm the final scope.';
+        }
       }
+    }
   }
-  return entries;
+  return superseded.size ? entries.filter((c) => !superseded.has(c)) : entries;
 }
