@@ -290,7 +290,7 @@ test('Copied checklists retain scope and distinguish reviewer changes from sourc
 });
 
 test('Every demo checks five decisions and only exact confirmed facts earn readiness', () => {
-  const expected = [0, 20, 20, 40, 60, 100];
+  const expected = [0, 20, 20, 40, 60, 100, 0, 0, 0, 0];
   assert.equal(samples.length, expected.length);
   samples.forEach(({ text }, i) => {
     const result = audit(text);

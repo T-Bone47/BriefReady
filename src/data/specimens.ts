@@ -25,4 +25,25 @@ export const samples = [
     note: 'Complete brief',
     text: 'Build a website for our photography studio. Pages: Home, Portfolio, Contact. Include a contact form. We will provide copy and images. Launch by 12 June 2027. Done when the form sends an email to our studio.',
   },
+
+  {
+    title: 'Scope reversal',
+    note: 'Feature included and then explicitly removed',
+    text: 'Build a portfolio website. Include a login system. Actually, remove the login system completely. The final website must have Home, About and Contact pages.',
+  },
+  {
+    title: 'Ambiguous ownership',
+    note: 'Unclear responsibility for content and assets',
+    text: 'Build a website for our clothing brand. We have some product photos, but our team may need you to create additional images. We will probably provide the website content later. The launch date is not decided.',
+  },
+  {
+    title: 'Missing project details',
+    note: 'Features specified but key decisions absent',
+    text: 'Create an online learning platform with student registration, course listings, video lessons and a dashboard. We have not decided the technology, budget, launch date or payment method.',
+  },
+  {
+    title: 'Explicit final page list',
+    note: 'Tests extraction of pages from natural language',
+    text: 'Build a company website. The final website must have Home, About, Services and Contact pages. Use React. We will provide the logo and written content.',
+  },
 ];
