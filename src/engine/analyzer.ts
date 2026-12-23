@@ -4,15 +4,77 @@ import { buildAudit } from '../../server/src/audit';
 import { getConfiguredApiUrl } from '../services/apiClient';
 import type { AnalysisResult, QaSimulationFlags } from '../types/brief';
 
+const REQUEST_TIMEOUT_MS = 24000;
+
+function providerName(config?: Config): string {
+  const provider = config?.provider ?? 'Gemini';
+  return provider.charAt(0).toUpperCase() + provider.slice(1);
+}
+
+function fallbackMessage(
+  kind: string,
+  config?: Config,
+): string {
+  const provider = providerName(config);
+
+  switch (kind) {
+    case 'authentication':
+    case 'configuration':
+      return `Your ${provider} API key or model configuration is invalid. Check your settings.`;
+
+    case 'quota':
+      return `Your ${provider} usage quota has been exhausted. Check your provider limits or try again later.`;
+
+    case 'timeout':
+      return `${provider} took too long to respond. Please try again.`;
+
+    case 'network':
+      return `Unable to connect to ${provider}. Check your internet connection and try again.`;
+
+    case 'unavailable':
+      return `${provider} is temporarily unavailable. Please try again later.`;
+
+    case 'empty_response':
+      return `${provider} returned an empty response. Please try again.`;
+
+    case 'malformed_response':
+      return `${provider} returned an invalid response. Please try again.`;
+
+    default:
+      return `${provider} could not complete this request. Local analysis is available below.`;
+  }
+}
+
+function isAnalysisResult(
+  data: unknown,
+  requestText: string,
+  config?: Config,
+): data is AnalysisResult {
+  if (!data || typeof data !== 'object') return false;
+
+  const result = data as Partial<AnalysisResult>;
+  const expectedMode = 'live-' + (config?.provider ?? 'gemini') + '-api';
+
+  return (
+    result.originalRequest === requestText &&
+    Array.isArray(result.requirements) &&
+    Array.isArray(result.quoteGuardLog) &&
+    result.engineMode === expectedMode
+  );
+}
+
 export function preview(text: string, simulate = false) {
   const items = extractLocal(text);
-  if (simulate)
+
+  if (simulate) {
     items.push({
       status: 'confirmed',
       category: 'Features & Logic',
       sourceQuote: '10-page SaaS admin dashboard with Stripe',
       reason: 'Test claim',
     });
+  }
+
   return buildAudit(text, items, 'local-deterministic');
 }
 
@@ -24,41 +86,84 @@ export async function analyzeProjectRequest(
   onResponse?: () => void,
   config?: Config,
 ): Promise<AnalysisResult> {
-  if (flags.simulateFailure)
-    throw Error('Simulated timeout. Turn off the error simulation in demo settings and try again.');
-  if (!useGemini || flags.simulateHallucinatedQuote)
+  if (flags.simulateFailure) {
+    throw Error(
+      'Simulated timeout. Turn off the error simulation in demo settings and try again.',
+    );
+  }
+
+  if (!useGemini || flags.simulateHallucinatedQuote) {
     return preview(text, flags.simulateHallucinatedQuote);
-  let fallback = 'The provider could not complete this request.';
+  }
+
+  let fallback = fallbackMessage('unknown', config);
+
+  const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const requestSignal = AbortSignal.any([signal, timeoutSignal]);
+
   try {
     const response = config
-      ? await personalRequest(config, AbortSignal.any([signal, AbortSignal.timeout(24000)]), text)
+      ? await personalRequest(config, requestSignal, text)
       : await fetch(getConfiguredApiUrl() + '/api/analyze', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ requestText: text }),
-          signal: AbortSignal.any([signal, AbortSignal.timeout(24000)]),
+          signal: requestSignal,
         });
+
     onResponse?.();
-    const data = await response.json();
-    if (!response.ok) {
-      if (response.status === 503) fallback = 'The provider is temporarily busy.';
-      else if (response.status === 429)
-        fallback = 'The analysis usage limit was reached. Try again later.';
-      else if (data?.code === 'configuration') fallback = 'Check the provider key and model ID.';
-      throw Error();
+
+    let data: unknown;
+
+    try {
+      data = await response.json();
+    } catch {
+      fallback = fallbackMessage('malformed_response', config);
+      return { ...preview(text), fallback };
     }
-    if (
-      data.originalRequest !== text ||
-      !Array.isArray(data.requirements) ||
-      !Array.isArray(data.quoteGuardLog) ||
-      data.engineMode !== 'live-' + (config?.provider ?? 'gemini') + '-api'
-    )
-      throw Error();
+
+    if (!response.ok) {
+      const errorData =
+        data && typeof data === 'object'
+          ? (data as { kind?: unknown; code?: unknown })
+          : {};
+
+      const kind =
+        typeof errorData.kind === 'string'
+          ? errorData.kind
+          : errorData.code === 'configuration'
+            ? 'configuration'
+            : response.status === 429
+              ? 'quota'
+              : response.status === 503
+                ? 'unavailable'
+                : 'unknown';
+
+      fallback = fallbackMessage(kind, config);
+
+      return { ...preview(text), fallback };
+    }
+
+    if (!isAnalysisResult(data, text, config)) {
+      fallback = fallbackMessage('malformed_response', config);
+      return { ...preview(text), fallback };
+    }
+
     return data;
   } catch (error) {
-    if (signal.aborted) throw error;
-    if (error instanceof DOMException && error.name === 'TimeoutError')
-      fallback = 'The analysis timed out.';
+    // Respect user cancellation instead of silently returning a fallback.
+    if (signal.aborted) {
+      throw error;
+    }
+
+    if (timeoutSignal.aborted) {
+      fallback = fallbackMessage('timeout', config);
+    } else if (error instanceof TypeError) {
+      fallback = fallbackMessage('network', config);
+    } else {
+      fallback = fallbackMessage('unknown', config);
+    }
+
     return { ...preview(text), fallback };
   }
 }

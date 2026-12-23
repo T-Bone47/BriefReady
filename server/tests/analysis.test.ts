@@ -127,6 +127,36 @@ test('API health, validation, origin filtering and deterministic mode', async (t
   assert.equal(data.quoteGuardLog.length, 3);
 });
 
+test('Personal Gemini audits report quota errors without leaking SDK details', async (t) => {
+  const server = createApp('').listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const addr = server.address();
+  assert(addr && typeof addr !== 'string');
+  const send = globalThis.fetch;
+  const upstream = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json(
+      { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'private details' } },
+      { status: 429 },
+    ),
+  );
+  const response = await send('http://127.0.0.1:' + addr.port + '/api/personal', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Provider': 'gemini',
+      'X-Provider-Key': 'fake-personal-key',
+      'X-Model': 'gemini-3.5-flash-lite',
+    },
+    body: JSON.stringify({ requestText: text }),
+  });
+  assert.equal(response.status, 429);
+  const body = await response.json();
+  assert.equal(body.kind, 'quota');
+  assert.doesNotMatch(JSON.stringify(body), /private details|fake-personal-key/);
+  assert.equal(upstream.mock.callCount(), 1);
+});
+
 test('Model failures return a sanitized error', async (t) => {
   const server = createApp('placeholder', async () => {
     throw Error('private key and request');
