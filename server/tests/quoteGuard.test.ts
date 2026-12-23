@@ -169,3 +169,18 @@ test('Quote Guard uses the first occurrence when a quote appears multiple times'
   assert.deepEqual(verifiedItems[0].span, { start: 8, end: 15 });
   assert.equal(verifiedItems[0].guardVerified, true);
 });
+
+test('Quote Guard computes rounded pass rate across mixed valid, invalid, and missing items', () => {
+  const { rejectedCount, passRate } = enforceQuoteGuard(
+    'Build a website with login.',
+    [
+      { id: '1', text: 'Website', status: 'confirmed', sourceQuote: 'website' },
+      { id: '2', text: 'Login', status: 'confirmed', sourceQuote: 'login' },
+      { id: '3', text: 'Fake', status: 'confirmed', sourceQuote: 'checkout' },
+      { id: '4', text: 'Deadline', status: 'missing', sourceQuote: 'ignored' },
+    ] as GuardedItem[],
+  );
+
+  assert.equal(rejectedCount, 1);
+  assert.equal(passRate, 67);
+});

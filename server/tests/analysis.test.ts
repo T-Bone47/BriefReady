@@ -230,12 +230,35 @@ test('explicitly removing a previously included login does not leave it confirme
     ),
   ]) {
     assert.equal(result.briefFields[2].value, 'To be confirmed');
-
-    assert.equal(
-      result.quoteGuardLog.find((q) => q.claimedQuote === 'login')?.finalStatus,
-      'unclear',
+    assert.ok(
+      result.requirements.some(
+        (r) =>
+          r.category === 'Features & Logic' &&
+          r.status === 'excluded' &&
+          /login/i.test(r.sourceQuote ?? ''),
+      ),
+    );
+    assert.ok(
+      !result.requirements.some(
+        (r) =>
+          r.category === 'Features & Logic' &&
+          (r.status === 'confirmed' || r.status === 'unclear') &&
+          /login/i.test(r.sourceQuote ?? ''),
+      ),
     );
   }
+
+  const withPages = audit(samples[6].text);
+  assert.equal(withPages.briefFields[0].value, 'website');
+  assert.equal(withPages.briefFields[1].value, 'Home, About and Contact pages');
+  assert.ok(
+    withPages.requirements.some(
+      (r) =>
+        r.category === 'Features & Logic' &&
+        r.status === 'excluded' &&
+        /login/i.test(r.sourceQuote ?? ''),
+    ),
+  );
 });
 
 test('Alternatives, tentative ownership and exclusions are not commitments', () => {
@@ -290,7 +313,7 @@ test('Copied checklists retain scope and distinguish reviewer changes from sourc
 });
 
 test('Every demo checks five decisions and only exact confirmed facts earn readiness', () => {
-  const expected = [0, 20, 20, 40, 60, 100, 0, 0, 0, 0];
+  const expected = [0, 20, 20, 40, 60, 100, 20, 0, 0, 40];
   assert.equal(samples.length, expected.length);
   samples.forEach(({ text }, i) => {
     const result = audit(text);
@@ -408,4 +431,95 @@ test('personal providers use the selected host and pass output through Quote Gua
     assert.equal(report.rejectedQuoteCount, 1);
   }
   assert.deepEqual(hosts, ['api.groq.com', 'api.anthropic.com', 'api.openai.com']);
+});
+
+test('Launch date phrasing is extracted as a confirmed deadline in deterministic and model modes', () => {
+  const request = 'Budget is ₹30,000. Launch date is 15 April 2027.';
+  for (const result of [
+    audit(request),
+    parseExtraction(
+      request,
+      JSON.stringify({
+        requirements: [
+          {
+            ...item,
+            category: 'Timeline',
+            sourceQuote: 'Launch date is 15 April 2027',
+          },
+        ],
+      }),
+    ),
+  ]) {
+    assert.equal(result.briefFields[5].value, 'Launch date is 15 April 2027');
+    assert.equal(result.briefFields[5].isUnresolved, false);
+    assert.ok(
+      result.requirements.some(
+        (r) =>
+          r.category === 'Timeline' &&
+          r.status === 'confirmed' &&
+          r.sourceQuote === 'Launch date is 15 April 2027',
+      ),
+    );
+  }
+
+  for (const phrase of [
+    'Launch date is 15 April 2027',
+    'Deadline is 15 April 2027',
+    'Target launch 15 April 2027',
+    'Due on 15 April 2027',
+    'Launch: 15 April 2027',
+    'By 15 April 2027',
+  ]) {
+    const res = audit('Build a website. ' + phrase + '.');
+    assert.equal(res.briefFields[5].value, phrase);
+    assert.equal(res.briefFields[5].isUnresolved, false);
+    assert.ok(
+      res.requirements.some(
+        (r) => r.category === 'Timeline' && r.status === 'confirmed' && r.sourceQuote === phrase,
+      ),
+    );
+  }
+});
+
+test('Multi-sentence reversals exclude only the reversed feature while false-positive reversal words stay unclear', () => {
+  for (const reversalText of [
+    'Build a portfolio website. Include a login system and contact form. Actually, we changed our mind. No login system.',
+    "Build a portfolio website. Include a login system and contact form. Actually, we don't need login.",
+  ]) {
+    const multiSentence = audit(reversalText);
+    assert.equal(multiSentence.briefFields[0].value, 'website');
+    assert.equal(multiSentence.briefFields[2].value, 'contact form');
+    assert.ok(
+      multiSentence.requirements.some(
+        (r) =>
+          r.category === 'Features & Logic' && r.status === 'excluded' && /login/i.test(r.sourceQuote ?? ''),
+      ),
+      reversalText,
+    );
+    assert.ok(
+      !multiSentence.requirements.some(
+        (r) =>
+          r.category === 'Features & Logic' &&
+          (r.status === 'confirmed' || r.status === 'unclear') &&
+          /login/i.test(r.sourceQuote ?? ''),
+      ),
+      reversalText,
+    );
+  }
+
+  for (const falsePositive of [
+    'Build a website with login. Cancel the kickoff call; no login.',
+    'Build a website with login. Instead of WordPress, no login.',
+    'Build a website with login. Actually, remove the login. Include login.',
+  ]) {
+    const res = audit(falsePositive);
+    assert.equal(res.briefFields[2].value, 'To be confirmed');
+    assert.ok(
+      res.requirements.some(
+        (r) => r.category === 'Features & Logic' && r.status === 'unclear' && /login/i.test(r.sourceQuote ?? ''),
+      ),
+      falsePositive,
+    );
+    assert.ok(!res.requirements.some((r) => r.status === 'excluded'), falsePositive);
+  }
 });
