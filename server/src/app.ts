@@ -239,8 +239,13 @@ export function createApp(
 
       res.json(result);
     } catch (error) {
+      // Personal Gemini audits use the SDK directly, just like /api/analyze.
       const kind: SafeErrorKind =
-        error instanceof ProviderError ? error.kind : 'unknown';
+        error instanceof ProviderError
+          ? error.kind
+          : provider.data === 'gemini'
+            ? getGeminiErrorKind(error)
+            : 'unknown';
 
       sendSafeProviderError(res, kind, provider.data);
     }
