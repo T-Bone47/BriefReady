@@ -24,4 +24,6 @@ jobs:
       - run: node --check "api/[route].js"
       - run: npm run build
       - run: npm --prefix server run build
+      - name: Check the compiled Vercel API
+        run: node --test server/tests/entrypoint.test.mjs
       - run: npm run server:test

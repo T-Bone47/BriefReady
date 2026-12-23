@@ -57,10 +57,13 @@ Choose **API key** in the editor header for Gemini, Groq, Claude or OpenAI. Test
 
 ## Validation
 
+From the repository root, install both sets of dependencies with `npm ci` and `npm --prefix server ci`. Build the server before testing the Vercel entry point, which imports the compiled Express app.
+
 ```sh
 node --check "api/[route].js"
 npm run build
 npm --prefix server run build
+node --test server/tests/entrypoint.test.mjs
 npm run server:test
 ```
 
@@ -68,7 +71,7 @@ The GitHub Actions workflow in `.github/workflows/verify.yml` checks the serverl
 
 ## API endpoints
 
-All API routes reject disallowed origins, cap JSON bodies at 20 KB, disable caching and return JSON errors for unknown `/api/*` paths. Analysis endpoints are rate limited in memory to 12 requests per minute per instance.
+Express rejects disallowed origins, caps JSON bodies at 20 KB and disables caching. Unknown routes that reach Express return JSON errors. Analysis and key tests share an in-memory limit of 12 requests per client IP per minute per instance.
 
 | Method & path | Purpose |
 | --- | --- |
