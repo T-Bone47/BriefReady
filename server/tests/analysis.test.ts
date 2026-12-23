@@ -240,6 +240,34 @@ test('The same feature included and then excluded stays out of confirmed scope',
   }
 });
 
+test('explicitly removing a previously included login does not leave it confirmed', () => {
+  const request =
+    'Build a portfolio website. Include a login system. Actually, remove the login system completely.';
+
+  for (const result of [
+    audit(request),
+    parseExtraction(
+      request,
+      JSON.stringify({
+        requirements: [
+          {
+            ...item,
+            category: 'Features & Logic',
+            sourceQuote: 'login',
+          },
+        ],
+      }),
+    ),
+  ]) {
+    assert.equal(result.briefFields[2].value, 'To be confirmed');
+
+    assert.equal(
+      result.quoteGuardLog.find((q) => q.claimedQuote === 'login')?.finalStatus,
+      'unclear',
+    );
+  }
+});
+
 test('Alternatives, tentative ownership and exclusions are not commitments', () => {
   const result = audit('Build a website with checkout or login. I can provide photos.');
   assert.equal(result.briefFields[0].value, 'website');
