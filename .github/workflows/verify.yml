@@ -2,6 +2,9 @@ name: Verify BriefReady
 on: [push, pull_request]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:
@@ -18,6 +21,7 @@ jobs:
             server/package-lock.json
       - run: npm ci
       - run: npm --prefix server ci
+      - run: node --check "api/[route].js"
       - run: npm run build
       - run: npm --prefix server run build
       - run: npm run server:test

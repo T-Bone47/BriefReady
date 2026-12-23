@@ -5,4 +5,8 @@ server/dist
 server/tests
 .env
 .env.*
+.github
+CONTRIBUTING.md
+DESIGN.md
+npm-debug.log*
 *.zip
