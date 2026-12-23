@@ -12,7 +12,7 @@
 
 - The editor stays visible during analysis. Cancel stops the browser from waiting. A request already sent may still be processed.
 - In the local preview, green marks confirmed details and amber marks unclear phrases. Missing details have labels and counts because the request contains no corresponding words to highlight.
-- Six text samples cover a vague request, partial ownership, a mixed store brief, conflicting dates, explicit exclusions and a complete request. The editor runs a local preview and surfaces ambiguous terms while typing.
+- Ten text samples cover a vague request, partial ownership, a mixed store brief, conflicting dates, explicit exclusions, a complete request, scope reversals, ambiguous ownership, missing details and named pages. The editor runs a local preview and surfaces ambiguous terms while typing.
 - The report keeps the original text beside the evidence on larger screens. A long request can be expanded. The message dialog supports Escape.
 - The illustrations, interaction logic and styles live in the existing React, TypeScript and CSS code. Stack and package dependencies are unchanged. The design tools are optional for contributors.
 

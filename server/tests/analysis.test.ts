@@ -522,7 +522,9 @@ test('Multi-sentence reversals exclude only the reversed feature while false-pos
     assert.ok(
       multiSentence.requirements.some(
         (r) =>
-          r.category === 'Features & Logic' && r.status === 'excluded' && /login/i.test(r.sourceQuote ?? ''),
+          r.category === 'Features & Logic' &&
+          r.status === 'excluded' &&
+          /login/i.test(r.sourceQuote ?? ''),
       ),
       reversalText,
     );
@@ -546,10 +548,49 @@ test('Multi-sentence reversals exclude only the reversed feature while false-pos
     assert.equal(res.briefFields[2].value, 'To be confirmed');
     assert.ok(
       res.requirements.some(
-        (r) => r.category === 'Features & Logic' && r.status === 'unclear' && /login/i.test(r.sourceQuote ?? ''),
+        (r) =>
+          r.category === 'Features & Logic' &&
+          r.status === 'unclear' &&
+          /login/i.test(r.sourceQuote ?? ''),
       ),
       falsePositive,
     );
     assert.ok(!res.requirements.some((r) => r.status === 'excluded'), falsePositive);
   }
+});
+
+test('Negated removals and user actions do not exclude features', () => {
+  for (const request of [
+    'Include login. Do not remove login.',
+    "Don't forget checkout.",
+    'Let users cancel subscriptions.',
+  ]) {
+    const quote = request.split('. ').pop()!.replace(/\.$/, '');
+    for (const result of [
+      audit(request),
+      parseExtraction(
+        request,
+        JSON.stringify({
+          requirements: [
+            { ...item, category: 'Features & Logic', status: 'excluded', sourceQuote: quote },
+          ],
+        }),
+      ),
+    ]) {
+      assert(!result.requirements.some((r) => r.status === 'excluded'), request);
+    }
+  }
+});
+
+test('A later request to restore a feature keeps the decision open regardless of case', () => {
+  const result = audit('Include login. Remove login. Include Login.');
+  assert(!result.requirements.some((r) => r.status === 'excluded'));
+  assert(result.requirements.some((r) => r.status === 'unclear' && r.sourceQuote === 'login'));
+});
+
+test('Page lists preserve the names and Oxford comma without including the instruction', () => {
+  assert.equal(
+    audit('Use Home, About, and Contact pages.').briefFields[1].value,
+    'Home, About, and Contact pages',
+  );
 });

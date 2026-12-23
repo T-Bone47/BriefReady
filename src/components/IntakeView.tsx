@@ -351,7 +351,7 @@ export function IntakeView({
                     <ExampleArt index={i} />
                     <span className="sample-info">
                       <span className="difficulty">
-                        {['Easy', 'Easy', 'Advanced', 'Advanced', 'Medium', 'Medium'][i]}
+                        {s.difficulty}
                       </span>
                       <b>{s.title}</b>
                       <small>{s.note}</small>

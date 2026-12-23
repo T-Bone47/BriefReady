@@ -15,6 +15,13 @@ const cue =
   /\b(?:no|without|exclude|excluded|skip|avoid|remove|drop|scrap|cancel|forget|leave out|do not|don['’]t|never|out of scope|not required|not needed|not included|unnecessary)\b/i;
 const tentative = /\b(?:if|maybe|might|perhaps|possibly|optional|could|whether)\b/i;
 
+// A negated removal or a user action is not a scope reversal.
+function ambiguousRemoval(clause: string) {
+  return /\b(?:not|never|don['’]t|shouldn['’]t|mustn['’]t|cannot|can['’]t|avoid|can|able to|option to|ability to|users? to|customers? to|let users?|let customers?)\s+(?:remove|drop|scrap|cancel|forget|exclude|skip|avoid|leave out)\b/i.test(
+    clause,
+  );
+}
+
 export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] {
   const ranges = Array.from(text.matchAll(boundary)).filter((m) => {
     const prior = text
@@ -23,7 +30,9 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
       .pop()!;
     const tail = text.slice(m.index! + m[0].length);
     return (
-      !tentative.test(prior) && !/^\s*(?:\?|is required|is needed|is necessary|unless\b)/i.test(tail)
+      !ambiguousRemoval(prior + m[0]) &&
+      !tentative.test(prior) &&
+      !/^\s*(?:\?|is required|is needed|is necessary|unless\b)/i.test(tail)
     );
   });
   const entries = raw
@@ -40,7 +49,14 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
     .map((c) => {
       if (!text.includes(c.sourceQuote) || c.status === 'missing') return c;
       const hasCue = cue.test(c.sourceQuote) || /\bleave .+ out\b/i.test(c.sourceQuote);
-      const uncertain = tentative.test(c.sourceQuote) || c.sourceQuote.includes('?');
+      const prior = text
+        .slice(0, text.indexOf(c.sourceQuote))
+        .split(/[.!?;\n]/)
+        .pop()!;
+      const uncertain =
+        tentative.test(c.sourceQuote) ||
+        c.sourceQuote.includes('?') ||
+        ambiguousRemoval(prior + c.sourceQuote);
       if (c.status === 'excluded' && (!hasCue || uncertain || !c.sourceQuote.trim())) {
         return {
           ...c,
@@ -107,6 +123,9 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
       discourseReversal.test(xClause.trim()) ||
       (xClause.trim() === '' && prevSentenceReversal.test(prevSentence));
     const names = Array.from(x.sourceQuote.matchAll(featureNames), (m) => m[0].toLowerCase());
+    const laterMention = Array.from(text.slice(xPos + x.sourceQuote.length).matchAll(featureNames)).some(
+      (m) => names.includes(m[0].toLowerCase()),
+    );
     const opposing = entries.filter(
       (c) =>
         c !== x &&
@@ -123,10 +142,13 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
     if (opposing.length) {
       if (
         isReversal &&
+        !laterMention &&
         opposing.every(
           (c) =>
             text.indexOf(c.sourceQuote) < xPos &&
-            text.indexOf(c.sourceQuote, xPos + x.sourceQuote.length) === -1,
+            Array.from(c.sourceQuote.matchAll(featureNames)).every((m) =>
+              names.includes(m[0].toLowerCase()),
+            ),
         )
       ) {
         for (const c of opposing) superseded.add(c);

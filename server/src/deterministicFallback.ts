@@ -24,7 +24,7 @@ const patterns: [RequirementCategory, RegExp][] = [
   ],
   [
     'Pages & Scope',
-    /\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*(?:,\s*[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)*(?:\s*(?:,|and)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)+\s+(?:pages|screens|sections))\b/g,
+    /\b(?!(?:Use|Include|Add|Build|Create|No|Remove|Exclude)\s)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)*(?:(?:,[ \t]*(?:and[ \t]+)?|[ \t]+and[ \t]+)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)*)+[ \t]+(?:pages|screens|sections)\b/g,
   ],
   ['Features & Logic', featureNames],
   [
