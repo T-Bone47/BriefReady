@@ -1,0 +1,251 @@
+import type {
+  AcceptanceCheck,
+  AnalysisResult,
+  ScopeComparisonResult,
+} from '../types/brief';
+
+import { readiness } from '../../server/src/audit';
+import { acceptanceSummary } from '../../server/src/acceptance';
+
+export function exclusions(result: AnalysisResult) {
+  return result.requirements.filter((r) => r.status === 'excluded' && r.guardVerified && r.span);
+}
+
+export function reportName(result: AnalysisResult) {
+  const project = result.briefFields[0].value.trim();
+  const title =
+    result.projectTitle?.trim() ||
+    (project && project !== 'To be confirmed' ? project : 'Project brief');
+  return title.charAt(0).toUpperCase() + title.slice(1);
+}
+
+export function taskDetail(result: AnalysisResult, task: AnalysisResult['checklist'][number]) {
+  const field = result.briefFields.find((f) => f.id === task.fieldId);
+  if (!field) return task.note;
+  const label = field.editedByUser
+    ? ' (edited)'
+    : field.isUnresolved && field.sourceHint
+      ? ' (partial)'
+      : '';
+  return (field.value.trim() || 'To be confirmed') + label;
+}
+
+export function formatExport(result: AnalysisResult) {
+  const selected = result.questions.filter((q) => q.selected && q.question.trim());
+  const { percent, settled, rows, recommendation } = readiness(result);
+  const excluded = exclusions(result);
+  const hasAcceptedReplies = Boolean(
+    result.replyEvidence?.some((rec) => rec.proposals.some((p) => p.decision === 'accepted')),
+  );
+  const brief = [
+    '# Project brief — ' + reportName(result),
+    'Generated ' +
+      result.analyzedAt.slice(0, 10) +
+      ' · ' +
+      percent +
+      '% ready (' +
+      settled +
+      ' of ' +
+      rows.length +
+      ' kickoff decisions confirmed' +
+      (hasAcceptedReplies ? ' across original request and accepted client reply' : ' in the original request') +
+      '). ' +
+      recommendation,
+    '',
+    ...result.briefFields.map(
+      (b) =>
+        '- **' +
+        b.label +
+        '** — ' +
+        (b.value.trim() || 'To be confirmed') +
+        (b.editedByUser ? ' (edited)' : b.isUnresolved && b.sourceHint ? ' (partial)' : ''),
+    ),
+    ...(excluded.length
+      ? ['', '## Excluded from scope', ...excluded.map((r) => '- “' + r.sourceQuote + '”')]
+      : []),
+  ].join('\n');
+  const questions = selected.length
+    ? [
+        'Hi! Before we start, could you clarify a few project details?',
+        '',
+        ...selected.map((q, i) => i + 1 + '. ' + q.question.trim()),
+        '',
+        'Thank you!',
+      ].join('\n')
+    : '';
+  const checklist = [
+    '## Scope checklist',
+    ...result.checklist.map((c) => {
+      const detail = taskDetail(result, c);
+      return '- [' + (c.checked ? 'x' : ' ') + '] ' + c.label + (detail ? ' — ' + detail : '');
+    }),
+  ].join('\n');
+  const evidence = [
+    '## Source evidence',
+    ...result.requirements
+      .filter((r) => r.guardVerified && r.span)
+      .map(
+        (r) =>
+          '- ' +
+          r.category +
+          ' (' +
+          r.status +
+          (r.sourceOrigin === 'reply' ? ', client reply' : '') +
+          ') — “' +
+          r.sourceQuote +
+          '”' +
+          (r.editedByUser ? ' — Reviewer note: ' + r.text : ''),
+      ),
+  ].join('\n');
+
+  const replyBlocks = (result.replyEvidence ?? [])
+    .filter((rec) => rec.proposals.some((p) => p.decision === 'accepted'))
+    .map((rec, idx) =>
+      [
+        `## Client reply evidence #${idx + 1}`,
+        '> ' + rec.replyText.replace(/\n/g, '\n> '),
+        '',
+        ...rec.proposals
+          .filter((p) => p.decision === 'accepted')
+          .map((p) => `- **${p.linkedGap}** (${p.proposedStatus}) — “${p.proposedQuote}”`),
+      ].join('\n'),
+    );
+
+  const packet = [
+    brief,
+    '## Original request\n> ' + result.originalRequest.replace(/\n/g, '\n> '),
+    ...replyBlocks,
+    evidence,
+    questions ? '## Questions for the client\n' + questions : '',
+    checklist,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  return { brief, questions, checklist, packet };
+}
+
+export function formatScopeComparisonExport(
+  comparison: ScopeComparisonResult,
+  requestId?: string,
+): string {
+  const header = [
+    '# Scope change summary' + (requestId ? ' — ' + requestId : ''),
+    `Compared ${comparison.comparedAt.slice(0, 10)} · Readiness: ${comparison.originalReadiness}% → ${comparison.revisedReadiness}%`,
+    `Changes: ${comparison.addedCount} added · ${comparison.changedCount} changed · ${comparison.removedCount} removed · ${comparison.unchangedCount} unchanged` +
+      (comparison.deadlineChanged ? ' · DEADLINE CHANGED' : ''),
+  ];
+
+  const changedItems = comparison.items.filter((i) => i.kind !== 'unchanged');
+  const unchangedItems = comparison.items.filter((i) => i.kind === 'unchanged');
+
+  const sections: string[] = [header.join('\n')];
+
+  if (changedItems.length) {
+    sections.push(
+      [
+        '## Detected scope changes',
+        ...changedItems.map((item) => {
+          const lines = [
+            `### [${item.kind.toUpperCase()}] ${item.label}${item.isDeadlineChange ? ' (Deadline change)' : ''}`,
+            item.summary,
+          ];
+          if (item.beforeExcerpt) lines.push(`- Original excerpt: “${item.beforeExcerpt}”`);
+          if (item.afterExcerpt) lines.push(`- Revised excerpt: “${item.afterExcerpt}”`);
+          return lines.join('\n');
+        }),
+      ].join('\n\n'),
+    );
+  } else {
+    sections.push('## Detected scope changes\nNo material requirement changes detected between the two versions.');
+  }
+
+  if (unchangedItems.length) {
+    sections.push(
+      [
+        '## Unchanged requirements',
+        ...unchangedItems.map((item) => `- **${item.label}:** ${item.summary}`),
+      ].join('\n'),
+    );
+  }
+
+  sections.push(
+    [
+      '## Source versions',
+      '### Original request',
+      '> ' + comparison.originalText.replace(/\n/g, '\n> '),
+      '',
+      '### Revised request',
+      '> ' + comparison.revisedText.replace(/\n/g, '\n> '),
+    ].join('\n'),
+  );
+
+  return sections.join('\n\n');
+}
+
+export function formatHandoverReport(
+  result: AnalysisResult,
+  checks: AcceptanceCheck[],
+): string {
+  const stats = acceptanceSummary(checks);
+  const excluded = exclusions(result);
+  const passedChecks = checks.filter((c) => c.status === 'passed');
+  const failedChecks = checks.filter((c) => c.status === 'failed');
+  const pendingChecks = checks.filter((c) => c.status === 'pending');
+
+  const sections: string[] = [
+    [
+      '# Handover & sign-off report — ' + reportName(result),
+      `Reference: ${result.requestId} · Generated ${new Date().toISOString().slice(0, 10)}`,
+      `Sign-off progress: ${stats.passed} of ${stats.total} passed (${stats.percent}%) · ${stats.failed} failed · ${stats.pending} pending`,
+      stats.readyForSignOff
+        ? 'Status: Ready for client sign-off.'
+        : 'Status: Outstanding items remain before final sign-off.',
+    ].join('\n'),
+  ];
+
+  if (failedChecks.length || pendingChecks.length) {
+    sections.push(
+      [
+        '## Outstanding issues & remaining checks',
+        ...failedChecks.map(
+          (c) =>
+            `- [FAILED] **${c.deliverable}** (${c.category})` +
+            `\n  - Expected: ${c.expectedResult}` +
+            (c.notes.trim() ? `\n  - Issue note: ${c.notes.trim()}` : '\n  - Issue note: Needs resolution before sign-off.'),
+        ),
+        ...pendingChecks.map(
+          (c) =>
+            `- [PENDING] **${c.deliverable}** (${c.category})` +
+            `\n  - Expected: ${c.expectedResult}` +
+            (c.notes.trim() ? `\n  - Note: ${c.notes.trim()}` : ''),
+        ),
+      ].join('\n'),
+    );
+  }
+
+  if (passedChecks.length) {
+    sections.push(
+      [
+        '## Passed acceptance checks',
+        ...passedChecks.map(
+          (c) =>
+            `- [PASSED] **${c.deliverable}** (${c.category})` +
+            (c.sourceQuote ? ` — Source: “${c.sourceQuote}”` : '') +
+            `\n  - Verified: ${c.expectedResult}` +
+            (c.notes.trim() ? `\n  - Note: ${c.notes.trim()}` : ''),
+        ),
+      ].join('\n'),
+    );
+  }
+
+  if (excluded.length) {
+    sections.push(
+      [
+        '## Confirmed exclusions (not part of handover)',
+        ...excluded.map((r) => `- “${r.sourceQuote}”`),
+      ].join('\n'),
+    );
+  }
+
+  return sections.join('\n\n');
+}

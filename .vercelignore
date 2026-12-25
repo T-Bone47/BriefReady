@@ -1,0 +1,12 @@
+server/.env
+server/.env.*
+server/node_modules
+server/dist
+server/tests
+.env
+.env.*
+.github
+CONTRIBUTING.md
+DESIGN.md
+npm-debug.log*
+*.zip

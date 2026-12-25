@@ -1,0 +1,185 @@
+export type RequirementStatus = 'confirmed' | 'unclear' | 'missing' | 'excluded';
+
+export type RequirementCategory =
+  | 'Deliverable'
+  | 'Pages & Scope'
+  | 'Features & Logic'
+  | 'Visual Direction'
+  | 'Content & Assets'
+  | 'Timeline'
+  | 'Technical Constraint'
+  | 'Definition of Done';
+
+export type EvidenceOrigin = 'request' | 'reply';
+
+export interface QuoteSpan {
+  start: number;
+  end: number;
+}
+
+export interface RequirementItem {
+  id: string;
+  text: string;
+  status: RequirementStatus;
+  category: RequirementCategory;
+  sourceQuote?: string;
+  span?: QuoteSpan;
+  reason: string;
+  priority?: 'high' | 'normal';
+  guardVerified?: boolean;
+  editedByUser?: boolean;
+  sourceOrigin?: EvidenceOrigin;
+  sourceReplyId?: string;
+  resolvedByReplyId?: string;
+}
+
+export interface BriefField {
+  id: string;
+  label: string;
+  value: string;
+  isUnresolved: boolean;
+  sourceHint?: string;
+  editedByUser?: boolean;
+}
+
+export interface ClientQuestion {
+  id: string;
+  priority: 'high' | 'normal';
+  question: string;
+  linkedGap: string;
+  selected: boolean;
+  editedByUser?: boolean;
+}
+
+export interface ChecklistItem {
+  id: string;
+  label: string;
+  status: 'ready' | 'blocked';
+  checked: boolean;
+  note?: string;
+  fieldId?: string;
+}
+
+export interface QuoteGuardEntry {
+  itemId: string;
+  claimedQuote: string;
+  originalStatus: RequirementStatus;
+  finalStatus: RequirementStatus;
+  passed: boolean;
+  span?: QuoteSpan;
+  message: string;
+}
+
+// Round 3 — Improvement 1: Client reply review
+export type ReplyProposalDecision = 'pending' | 'accepted' | 'rejected';
+
+export interface ReplyProposal {
+  id: string;
+  questionId: string;
+  questionText: string;
+  linkedGap: string;
+  category: RequirementCategory;
+  proposedQuote: string;
+  span: QuoteSpan;
+  proposedStatus: 'confirmed' | 'unclear' | 'excluded';
+  reason: string;
+  decision: ReplyProposalDecision;
+}
+
+export interface ClientReplyRecord {
+  id: string;
+  replyText: string;
+  reviewedAt: string;
+  proposals: ReplyProposal[];
+}
+
+// Round 3 — Improvement 2: Scope comparison
+export type ScopeChangeKind = 'added' | 'removed' | 'changed' | 'unchanged';
+
+export interface ScopeQuoteRef {
+  quote: string;
+  status: RequirementStatus;
+  span?: QuoteSpan;
+}
+
+export interface ScopeDiffItem {
+  id: string;
+  category: RequirementCategory;
+  label: string;
+  kind: ScopeChangeKind;
+  isDeadlineChange?: boolean;
+  beforeQuotes: ScopeQuoteRef[];
+  afterQuotes: ScopeQuoteRef[];
+  beforeExcerpt?: string;
+  afterExcerpt?: string;
+  summary: string;
+}
+
+export interface ScopeComparisonResult {
+  comparedAt: string;
+  originalText: string;
+  revisedText: string;
+  originalReadiness: number;
+  revisedReadiness: number;
+  deadlineChanged: boolean;
+  addedCount: number;
+  removedCount: number;
+  changedCount: number;
+  unchangedCount: number;
+  items: ScopeDiffItem[];
+}
+
+// Round 3 — Improvement 3: Acceptance checks
+export type AcceptanceStatus = 'pending' | 'passed' | 'failed';
+
+export interface AcceptanceCheck {
+  id: string;
+  category: RequirementCategory;
+  deliverable: string;
+  sourceQuote?: string;
+  sourceOrigin?: EvidenceOrigin;
+  expectedResult: string;
+  status: AcceptanceStatus;
+  notes: string;
+  editedByUser?: boolean;
+}
+
+export type EngineMode =
+  | 'live-gemini-api'
+  | 'live-openai-api'
+  | 'live-anthropic-api'
+  | 'live-groq-api'
+  | 'server-deterministic'
+  | 'local-deterministic';
+
+export interface AnalysisResult {
+  projectTitle?: string;
+  requestId: string;
+  originalRequest: string;
+  analyzedAt: string;
+  engineMode: EngineMode;
+  fallback?: string;
+  summaryLine: string;
+  requirements: RequirementItem[];
+  briefFields: BriefField[];
+  questions: ClientQuestion[];
+  checklist: ChecklistItem[];
+  quoteGuardLog: QuoteGuardEntry[];
+  quotePassRate: number;
+  rejectedQuoteCount: number;
+  replyEvidence?: ClientReplyRecord[];
+  acceptanceChecks?: AcceptanceCheck[];
+}
+
+export interface BackendHealth {
+  reachable: boolean;
+  geminiConfigured: boolean;
+  modeLabel: string;
+  endpoint: string | null;
+  checkedAt: string;
+}
+
+export interface QaSimulationFlags {
+  simulateFailure: boolean;
+  simulateHallucinatedQuote: boolean;
+}

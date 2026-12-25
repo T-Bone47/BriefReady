@@ -1,0 +1,135 @@
+# BriefReady
+
+[Open BriefReady](https://briefready-hunters.vercel.app/) · [Local setup](#local-setup) · [API reference](#api-reference) · [Deployment](#deployment)
+
+BriefReady helps freelancers and small teams turn a client message into a project brief. Trace each requirement to the client's words, flag gaps before estimating, and draft a follow-up message with the questions that matter.
+
+## Try the demo
+
+Open the app and select **Try interactive demo**. The four-step walkthrough runs in your browser without an account or API key. Select **Inspect** to see why Quote Guard rejects a fabricated Stripe requirement. Exit the demo to return to your draft.
+
+For a hands-on review, choose **Always use local analysis in this tab** under **Privacy & settings**, then select **Website redesign** and **Run evidence audit**.
+
+> Build a modern website quickly.
+
+| Finding | Evidence | Next step |
+| --- | --- | --- |
+| Confirmed | “website” | Add the deliverable to the brief. |
+| Unclear | “modern” and “quickly” | Ask for design references and a launch date. |
+| Missing | Five kickoff decisions remain open. | Clarify pages, features, content ownership, deadline and sign-off. |
+
+Select **modern** to highlight the original wording. Edit a field in **Project brief**, choose which questions to ask, then preview and copy the client message. You control what gets shared.
+
+
+## Round 3 improvements
+
+1. **Client reply review (`Client reply` tab).** Paste a client’s follow-up message and match exact Quote-Guard-verified quotes to open questions. Accept or reject each proposed answer individually. Accepted answers update the editable brief, recalculate the kickoff readiness score, sync new deliverables into Sign-off checks, and keep both the original request and client reply visible as evidence.
+2. **Scope comparison (`Scope diff` tab & `POST /api/compare`).** Compare the original request with a revised version to highlight **added**, **changed**, and **removed** requirements—explicitly flagging **deadline changes**—with verbatim source excerpts from both versions and one-click Markdown change-summary export.
+3. **Acceptance checks (`Sign-off` tab).** Turn Quote-Guard-confirmed deliverables (from both the original request and accepted client replies) into editable sign-off checks with concrete expected results. Mark each check **Passed**, **Failed**, or **Pending**, log issue notes, track sign-off progress, and export a shared **Handover & sign-off report** (`.md`, clipboard, or Print / PDF).
+
+## How the review works
+
+- **Evidence.** Paste a message or import a TXT or Markdown file. The live preview uses local rules. Quote Guard checks each proposed quote against the original text, including case, and records its position. Unsupported quotes stay out of the brief.
+- **Exclusions.** Try **Bakery catalog** to see why “No checkout or online payments” keeps both features out of scope. Other examples cover competing dates, changes of mind and unclear ownership.
+- **Readiness.** Each of the five kickoff decisions contributes 20% when the original request fully supports it. Partial or conflicting answers earn no credit. Edits and checklist progress leave the evidence score unchanged.
+- **Exports.** **Print / PDF** lets you add a title and optionally include the request and matched quotes. It omits reviewer notes. **Copy report** and **Markdown** include the original text and notes. Review them before sharing.
+
+> **Save your work before refreshing.** Reports live in memory. Download Markdown or use your browser’s **Save as PDF** option to keep a copy.
+
+## Local setup
+
+Use Node.js 22.12 or later and npm. From the repository root, run
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [localhost:5173](http://localhost:5173). Local analysis works without a backend or API key.
+
+### Enable Gemini
+
+1. In a second terminal at the repository root, run `npm --prefix server ci`.
+2. If `server/.env` does not exist, copy `server/.env.example` to `server/.env`.
+3. Create a key in [Google AI Studio](https://aistudio.google.com/apikey) and set `GEMINI_API_KEY` in `server/.env`. Keep secrets out of Git and all `VITE_*` variables.
+4. Run `npm run server:dev`. Restart the server after changing its environment file.
+5. Open **Privacy & settings**, disable local-only analysis and any demo tests, then choose **Recheck**. Run a sample audit and confirm the report shows **Gemini**.
+
+BriefReady retries temporary gateway errors up to twice within 20 seconds. It skips retries for quota and authorization errors. If analysis fails, a warning identifies the local fallback.
+
+### Personal API keys
+
+Select **API key** to choose Gemini, Groq, Claude or OpenAI. Choose a model, test connectivity and save. **My key → Remove key** restores the server default.
+
+The browser stores personal keys unencrypted in session storage by default. Choosing to remember a key uses local storage. Removing a key clears the current tab and persistent storage. Close any other tabs that may hold independent session copies.
+
+Personal requests pass the key in a header to the Express API, which contacts the selected provider. Use HTTPS and exclude request headers from proxy logs. To keep request text in the browser, enable **Always use local analysis in this tab** before running the audit.
+
+## Architecture
+
+The React and TypeScript frontend uses Vite and Tailwind CSS. The browser and Node.js API share analysis rules and types from `server/src`. Express handles requests, Zod validates structured results, and the Google GenAI SDK runs on the server. The API uses no project database.
+
+## Validation
+
+Install both sets of dependencies as described above. Build the server before testing the Vercel entry point, which imports the compiled Express app.
+
+```sh
+node --check "api/[route].js"
+npm run build
+npm --prefix server run build
+node --test server/tests/entrypoint.test.mjs
+npm run server:test
+```
+
+[GitHub Actions](.github/workflows/verify.yml) runs these checks on pushes and pull requests. Tests cover quote matching, conflicting requirements, exports, API validation and provider errors. Simulated provider responses keep the suite independent of live credentials.
+
+## API reference
+
+Express rejects disallowed origins, caps JSON bodies at 20 KB and disables caching. Unknown routes that reach Express return JSON errors. Analysis and key tests share an in-memory limit of 12 requests per client IP per minute per instance.
+
+| Method & path | Purpose |
+| --- | --- |
+| `GET /api/health` | Returns `{ status: "ok", service: "briefready-api", geminiConfigured }` |
+| `POST /api/analyze` | Runs server-side Gemini extraction when `GEMINI_API_KEY` is set, or deterministic local rules otherwise |
+| `POST /api/personal` | Runs an audit with a caller-supplied provider key via `X-Provider`, `X-Provider-Key` and `X-Model` headers (`gemini`, `anthropic`, `groq`, `openai`) |
+| `POST /api/test-key` | Tests connectivity for a caller-supplied provider, model and key |
+| `POST /api/compare` | Compares an original and revised request, flagging added, removed, changed, and deadline differences |
+
+## Environment variables
+
+| Variable | Scope | Default | Notes |
+| --- | --- | --- | --- |
+| `VITE_API_URL` | Frontend | `http://localhost:3001` (dev) / same origin (prod) | Public backend URL only. Leave unset on single-project Vercel deploys. Never put API keys in `VITE_*` variables. |
+| `PORT` | Server | `3001` | Listening port for standalone Express hosting |
+| `CORS_ORIGIN` | Server | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated exact origins without trailing slashes. On Vercel (`VERCEL=1`), deployment and production hostnames are added automatically. |
+| `GEMINI_API_KEY` | Server | unset | Optional server-side Google AI Studio key. Keep out of Git |
+| `GEMINI_MODEL` | Server | `gemini-3.5-flash-lite` | Override with another Gemini model supporting structured outputs |
+
+## Deployment
+
+### Vercel
+
+Deploy from the repository root. [vercel.json](vercel.json) builds both the frontend and the Express API. The API runs through `api/[route].js` with a 30-second maximum duration. Set `GEMINI_API_KEY` as a sensitive production variable and leave `VITE_API_URL` unset for same-origin requests.
+
+### Separate backend on Render
+
+Use [server/render.yaml](server/render.yaml) as the Blueprint path or configure a Node.js 22 service with the following settings.
+
+| Setting | Value |
+| --- | --- |
+| Root directory | `server` |
+| Build | `npm ci --include=dev && npm run build` |
+| Start | `npm start` |
+| Health check | `/api/health` |
+
+Set `CORS_ORIGIN` to the exact HTTPS frontend origin without a trailing slash. Store `GEMINI_API_KEY` as a backend secret. Set the frontend’s `VITE_API_URL` to the HTTPS backend URL.
+
+For either deployment, verify the health endpoint and run a sample audit. The public API limits requests per instance. Configure provider quotas and spending controls before using a paid key. CORS alone does not authenticate callers.
+
+## Limitations
+
+Local rules focus on English-language web projects. Quote Guard verifies exact wording, but a matching phrase can still be ambiguous or appear in multiple contexts. Review exclusions, dates and deliverables with the client before agreeing to an estimate.
+
+---
+
+Built by **Team Hunters** for CodeWarriors India 2026.

@@ -1,0 +1,325 @@
+import { useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  X,
+  Reply,
+  Sparkles,
+  Trash2,
+  RotateCcw,
+} from 'lucide-react';
+import type { AnalysisResult, ClientReplyRecord, ReplyProposalDecision } from '../types/brief';
+import { applyReplyEvidence, matchClientReply } from '../../server/src/replyReview';
+import { readiness } from '../../server/src/audit';
+import { getSampleReply } from '../data/specimens';
+import { replySegments } from '../engine/segments';
+
+interface Props {
+  result: AnalysisResult;
+  onUpdate: (next: AnalysisResult) => void;
+  notify: (msg: string) => void;
+}
+
+export function ClientReplyPanel({ result, onUpdate, notify }: Props) {
+  const [draftReply, setDraftReply] = useState('');
+  const [replyError, setReplyError] = useState('');
+  const records = result.replyEvidence ?? [];
+  const beforeCoverage = readiness({
+    ...result,
+    requirements: result.requirements
+      .filter((r) => r.sourceOrigin !== 'reply')
+      .map(({ resolvedByReplyId: _r, ...rest }) => rest),
+  });
+  const currentCoverage = readiness(result);
+
+  function runMatch() {
+    const trimmed = draftReply.trim();
+    if (trimmed.length < 4) {
+      setReplyError('Paste the client’s reply first, or load a sample reply.');
+      return;
+    }
+    if (trimmed.length > 3000) {
+      setReplyError('Keep the reply under 3,000 characters.');
+      return;
+    }
+    setReplyError('');
+    const record = matchClientReply(result, trimmed);
+    const nextRecords = [record, ...records];
+    onUpdate(applyReplyEvidence(result, nextRecords));
+    setDraftReply('');
+    notify(
+      record.proposals.length
+        ? `Matched ${record.proposals.length} exact ${record.proposals.length === 1 ? 'quote' : 'quotes'} from client reply`
+        : 'Saved reply, but no structured quotes matched automatically',
+    );
+  }
+
+  function setProposalDecision(
+    recordId: string,
+    proposalId: string,
+    decision: ReplyProposalDecision,
+  ) {
+    const nextRecords = records.map((rec) =>
+      rec.id !== recordId
+        ? rec
+        : {
+            ...rec,
+            proposals: rec.proposals.map((p) =>
+              p.id === proposalId ? { ...p, decision } : p,
+            ),
+          },
+    );
+    const updated = applyReplyEvidence(result, nextRecords);
+    onUpdate(updated);
+    if (decision === 'accepted') {
+      notify('Answer accepted — brief and readiness recalculated');
+    } else if (decision === 'rejected') {
+      notify('Proposed answer rejected — original brief unchanged');
+    }
+  }
+
+  function decideAll(recordId: string, decision: 'accepted' | 'rejected') {
+    const nextRecords = records.map((rec) =>
+      rec.id !== recordId
+        ? rec
+        : {
+            ...rec,
+            proposals: rec.proposals.map((p) => ({ ...p, decision })),
+          },
+    );
+    onUpdate(applyReplyEvidence(result, nextRecords));
+    notify(
+      decision === 'accepted'
+        ? 'All proposed answers accepted — brief updated'
+        : 'All proposed answers rejected',
+    );
+  }
+
+  function removeReplyRecord(recordId: string) {
+    const nextRecords = records.filter((r) => r.id !== recordId);
+    onUpdate(applyReplyEvidence(result, nextRecords));
+    notify('Client reply removed — readiness recalculated');
+  }
+
+  return (
+    <div className="r3-panel">
+      <div className="row section-heading">
+        <div>
+          <h2>Client reply review</h2>
+          <p className="r3-subtitle">
+            Paste a client reply to match exact quotes against open questions. Accept or reject each
+            answer to update the brief while keeping both messages as evidence.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            setDraftReply(getSampleReply(result.originalRequest));
+            setReplyError('');
+          }}
+        >
+          <Sparkles size={15} />
+          Sample reply
+        </button>
+      </div>
+
+      {currentCoverage.percent !== beforeCoverage.percent && (
+        <div className="r3-delta-banner" role="status">
+          <CheckCircle2 size={18} />
+          <span>
+            Readiness updated from <b>{beforeCoverage.percent}%</b> to{' '}
+            <b>{currentCoverage.percent}%</b> ({currentCoverage.settled} of 5 kickoff decisions
+            confirmed). Both original request and client reply are preserved as evidence.
+          </span>
+        </div>
+      )}
+
+      <div className="r3-input-card">
+        <label className="field">
+          <span className="row">
+            Paste client reply
+            <small>{draftReply.length} / 3000</small>
+          </span>
+          <textarea
+            rows={4}
+            value={draftReply}
+            placeholder="Paste the client’s email or chat reply answering your open questions…"
+            onChange={(e) => {
+              setDraftReply(e.target.value);
+              if (replyError) setReplyError('');
+            }}
+          />
+        </label>
+        {replyError && (
+          <p className="r3-inline-error" role="alert">
+            {replyError}
+          </p>
+        )}
+        <div className="row r3-actions">
+          <span className="r3-hint">
+            Quote Guard verifies exact substrings in the reply before any answer can update scope.
+          </span>
+          <button
+            type="button"
+            className="primary"
+            disabled={!draftReply.trim()}
+            onClick={runMatch}
+          >
+            <Reply size={15} />
+            Match quotes to questions
+          </button>
+        </div>
+      </div>
+
+      {records.length === 0 ? (
+        <div className="r3-empty">
+          <p>
+            No client replies reviewed yet. Paste a reply above (or click <b>Sample reply</b>) to
+            match verbatim answers to your {result.questions.length} open{' '}
+            {result.questions.length === 1 ? 'question' : 'questions'}.
+          </p>
+        </div>
+      ) : (
+        <div className="r3-stack">
+          {records.map((rec: ClientReplyRecord, rIdx: number) => {
+            const acceptedCount = rec.proposals.filter((p) => p.decision === 'accepted').length;
+            const pendingCount = rec.proposals.filter((p) => p.decision === 'pending').length;
+            const segs = replySegments(rec, false);
+            return (
+              <section key={rec.id} className="r3-reply-round">
+                <div className="row r3-round-head">
+                  <div>
+                    <b>Client reply #{records.length - rIdx}</b>
+                    <small>
+                      {' '}
+                      · {acceptedCount} accepted · {pendingCount} pending ·{' '}
+                      {new Date(rec.reviewedAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </small>
+                  </div>
+                  <div className="buttons">
+                    {rec.proposals.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => decideAll(rec.id, 'accepted')}
+                        >
+                          <Check size={14} />
+                          Accept all
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => decideAll(rec.id, 'rejected')}
+                        >
+                          <X size={14} />
+                          Reject all
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="icon"
+                      aria-label="Remove reply record"
+                      title="Remove reply record"
+                      onClick={() => removeReplyRecord(rec.id)}
+                    >
+                      <Trash2 />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="r3-reply-source">
+                  {segs.map((seg, i) =>
+                    typeof seg === 'string' ? (
+                      seg
+                    ) : (
+                      <mark
+                        key={seg.id + '-' + i}
+                        className={'r3-mark ' + seg.decision + ' ' + seg.proposedStatus}
+                        title={`${seg.linkedGap} (${seg.decision})`}
+                      >
+                        {seg.proposedQuote}
+                      </mark>
+                    ),
+                  )}
+                </div>
+
+                {rec.proposals.length === 0 ? (
+                  <p className="r3-hint">
+                    No exact requirement phrases were matched in this reply. You can still edit the
+                    Project brief manually.
+                  </p>
+                ) : (
+                  <div className="r3-proposals">
+                    {rec.proposals.map((p) => (
+                      <article
+                        key={p.id}
+                        className={'r3-proposal-card decision-' + p.decision}
+                      >
+                        <div className="row">
+                          <div>
+                            <b>{p.linkedGap}</b>
+                            <span className={'badge ' + p.proposedStatus}>{p.proposedStatus}</span>
+                          </div>
+                          <span className="r3-span-meta">
+                            Reply chars {p.span.start + 1}–{p.span.end}
+                          </span>
+                        </div>
+                        <p className="r3-matched-q">Question: {p.questionText}</p>
+                        <blockquote className="r3-quote">“{p.proposedQuote}”</blockquote>
+                        <p className="r3-reason">{p.reason}</p>
+                        <div className="row r3-proposal-actions">
+                          <span className={'r3-decision-pill ' + p.decision}>
+                            {p.decision === 'accepted'
+                              ? 'Accepted into brief'
+                              : p.decision === 'rejected'
+                                ? 'Rejected'
+                                : 'Awaiting review'}
+                          </span>
+                          <div className="buttons">
+                            <button
+                              type="button"
+                              className={p.decision === 'accepted' ? 'primary' : 'secondary'}
+                              onClick={() => setProposalDecision(rec.id, p.id, 'accepted')}
+                            >
+                              <Check size={14} />
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              className={p.decision === 'rejected' ? 'r3-danger-btn' : 'secondary'}
+                              onClick={() => setProposalDecision(rec.id, p.id, 'rejected')}
+                            >
+                              <X size={14} />
+                              Reject
+                            </button>
+                            {p.decision !== 'pending' && (
+                              <button
+                                type="button"
+                                className="icon"
+                                aria-label="Reset decision"
+                                title="Reset to pending"
+                                onClick={() => setProposalDecision(rec.id, p.id, 'pending')}
+                              >
+                                <RotateCcw />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

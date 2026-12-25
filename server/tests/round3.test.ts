@@ -1,0 +1,190 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createApp } from '../src/app.js';
+import { readiness } from '../src/audit.js';
+import { runDeterministicServerAudit as audit } from '../src/deterministicFallback.js';
+import { applyReplyEvidence, matchClientReply } from '../src/replyReview.js';
+import { compareScopes } from '../src/scopeCompare.js';
+import {
+  acceptanceSummary,
+  generateAcceptanceChecks,
+  syncAcceptanceChecks,
+} from '../src/acceptance.js';
+import {
+  formatExport,
+  formatHandoverReport,
+  formatScopeComparisonExport,
+} from '../../src/engine/export.js';
+
+// =========================================================
+// Improvement 1 — Client reply review
+// =========================================================
+test('Improvement 1: matches exact quotes from client reply and updates brief + readiness on accept/reject', () => {
+  const original = audit('Build a modern website quickly.');
+  const initialReadiness = readiness(original);
+  assert.equal(initialReadiness.percent, 0);
+
+  const replyText =
+    'Pages: Home, Services, and Contact. Include a contact form. We will provide final copy and images. Launch date is 20 June 2027. Done when the contact form sends an email.';
+
+  const record = matchClientReply(original, replyText, 'reply-1');
+  assert.ok(record.proposals.length >= 4, 'Should match multiple verified answers from client reply');
+
+  // Every proposed quote must be an exact substring at its reported character span
+  for (const p of record.proposals) {
+    assert.equal(replyText.slice(p.span.start, p.span.end), p.proposedQuote);
+    assert.equal(p.decision, 'pending');
+  }
+
+  // Rejecting one proposal and accepting the rest
+  const deadlineProposal = record.proposals.find((p) => p.category === 'Timeline');
+  assert.ok(deadlineProposal, 'Should extract launch date from client reply');
+
+  const updatedRecord = {
+    ...record,
+    proposals: record.proposals.map((p) =>
+      p.id === deadlineProposal.id
+        ? { ...p, decision: 'rejected' as const }
+        : { ...p, decision: 'accepted' as const },
+    ),
+  };
+
+  const reconciled = applyReplyEvidence(original, [updatedRecord]);
+  const nextReadiness = readiness(reconciled);
+
+  assert.ok(
+    nextReadiness.percent > initialReadiness.percent,
+    'Readiness must increase after accepting verified reply answers',
+  );
+  // Original request text and original reply record are both preserved
+  assert.equal(reconciled.originalRequest, 'Build a modern website quickly.');
+  assert.equal(reconciled.replyEvidence?.length, 1);
+  assert.equal(reconciled.replyEvidence?.[0].replyText, replyText);
+
+  // Rejected deadline must stay unresolved in the brief
+  assert.equal(reconciled.briefFields[5].isUnresolved, true);
+  assert.equal(reconciled.briefFields[5].value, 'To be confirmed');
+
+  // Accepted pages and contact form update the brief
+  assert.match(reconciled.briefFields[1].value, /Home, Services, and Contact/);
+  assert.match(reconciled.briefFields[2].value, /contact form/i);
+
+  // Accepting the deadline now recalculates readiness to 100%
+  const allAccepted = {
+    ...record,
+    proposals: record.proposals.map((p) => ({ ...p, decision: 'accepted' as const })),
+  };
+  const full = applyReplyEvidence(original, [allAccepted]);
+  assert.equal(readiness(full).percent, 100);
+  assert.equal(full.briefFields[5].isUnresolved, false);
+
+  // Export includes both original request and client reply evidence
+  const exported = formatExport(full);
+  assert.ok(exported.packet.includes('Client reply evidence'));
+  assert.ok(exported.packet.includes('Build a modern website quickly.'));
+});
+
+// =========================================================
+// Improvement 2 — Scope comparison
+// =========================================================
+test('Improvement 2: compares original vs revised request, highlights deadline & feature changes, and exports summary', () => {
+  const original = audit(
+    'Create a 5-page portfolio site in React by 15 January. Include a contact form. I will provide images.',
+  );
+  const revisedText =
+    'Create a 7-page portfolio site in Next.js by 28 January. Include a blog section. No contact form. I will provide images and written copy.';
+
+  const diff = compareScopes(original, revisedText);
+
+  assert.equal(diff.deadlineChanged, true);
+  assert.ok(diff.addedCount >= 1, 'Should detect added features/tech');
+  assert.ok(diff.removedCount >= 1, 'Should detect removed/excluded features');
+  assert.ok(diff.changedCount >= 1, 'Should detect changed timeline/pages/content');
+
+  const timelineItem = diff.items.find((i) => i.category === 'Timeline');
+  assert.ok(timelineItem);
+  assert.equal(timelineItem.isDeadlineChange, true);
+  assert.equal(timelineItem.kind, 'changed');
+  assert.ok(timelineItem.beforeExcerpt?.includes('15 January'));
+  assert.ok(timelineItem.afterExcerpt?.includes('28 January'));
+
+  const summaryMd = formatScopeComparisonExport(diff, original.requestId);
+  assert.ok(summaryMd.includes('DEADLINE CHANGED'));
+  assert.ok(summaryMd.includes('Original excerpt'));
+  assert.ok(summaryMd.includes('Revised excerpt'));
+  assert.ok(summaryMd.includes('blog section'));
+});
+
+test('Improvement 2 API: POST /api/compare validates input and returns structured scope diff', async () => {
+  const app = createApp('');
+  const server = app.listen(0);
+  await once(server, 'listening');
+  const address = server.address();
+  assert(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  try {
+    const bad = await fetch(baseUrl + '/api/compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ originalText: 'short', revisedText: 'too short' }),
+    });
+    assert.equal(bad.status, 400);
+
+    const ok = await fetch(baseUrl + '/api/compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        originalText: 'Build a website with a contact form by 10 May 2027.',
+        revisedText: 'Build a website with a contact form and booking form by 24 May 2027.',
+      }),
+    });
+    assert.equal(ok.status, 200);
+    const data = await ok.json();
+    assert.equal(data.deadlineChanged, true);
+    assert.ok(data.addedCount >= 1);
+  } finally {
+    server.close();
+  }
+});
+
+// =========================================================
+// Improvement 3 — Acceptance checks
+// =========================================================
+test('Improvement 3: turns confirmed deliverables into editable sign-off checks, tracks status, and exports handover report', () => {
+  const result = audit(
+    'Build a website for our photography studio. Pages: Home, Portfolio, Contact. Include a contact form. No checkout. We will provide copy and images. Launch by 12 June 2027. Done when the form sends an email to our studio.',
+  );
+
+  const checks = generateAcceptanceChecks(result);
+  assert.ok(checks.length >= 5, 'Should generate checks for confirmed deliverables');
+  assert.ok(checks.every((c) => c.status === 'pending'));
+  assert.ok(checks.every((c) => c.expectedResult.length > 10));
+  // Excluded feature ("checkout") must NOT become a confirmed sign-off deliverable
+  assert.ok(!checks.some((c) => /checkout/i.test(c.deliverable)));
+
+  // Mark one passed, one failed with an issue note, keep remaining pending
+  checks[0].status = 'passed';
+  checks[1].status = 'failed';
+  checks[1].notes = 'Portfolio lightbox clips on 375px mobile viewport';
+
+  const summary = acceptanceSummary(checks);
+  assert.equal(summary.passed, 1);
+  assert.equal(summary.failed, 1);
+  assert.equal(summary.pending, checks.length - 2);
+  assert.equal(summary.readyForSignOff, false);
+
+  // Syncing preserves reviewer status and notes
+  const synced = syncAcceptanceChecks(checks, result);
+  assert.equal(synced.find((c) => c.id === checks[0].id)?.status, 'passed');
+  assert.equal(synced.find((c) => c.id === checks[1].id)?.notes, 'Portfolio lightbox clips on 375px mobile viewport');
+
+  // Handover report includes passed checks, failed issue notes, and exclusions
+  const handover = formatHandoverReport(result, synced);
+  assert.ok(handover.includes('Handover & sign-off report'));
+  assert.ok(handover.includes('[PASSED]'));
+  assert.ok(handover.includes('[FAILED]'));
+  assert.ok(handover.includes('Portfolio lightbox clips on 375px mobile viewport'));
+  assert.ok(handover.includes('Confirmed exclusions'));
+});

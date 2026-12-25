@@ -1,0 +1,263 @@
+import { categories, labels, readiness } from './audit.js';
+import { runDeterministicServerAudit } from './deterministicFallback.js';
+import type {
+  AnalysisResult,
+  RequirementCategory,
+  RequirementItem,
+  ScopeChangeKind,
+  ScopeComparisonResult,
+  ScopeDiffItem,
+  ScopeQuoteRef,
+} from './brief.js';
+
+function excerptAround(text: string, span?: { start: number; end: number }): string | undefined {
+  if (!span) return undefined;
+  const pad = 42;
+  const start = Math.max(0, span.start - pad);
+  const end = Math.min(text.length, span.end + pad);
+  return (start > 0 ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '');
+}
+
+function normalizeQuote(q: string): string {
+  return q.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function verifiedQuotesForCategory(
+  result: AnalysisResult,
+  category: RequirementCategory,
+): RequirementItem[] {
+  return result.requirements.filter(
+    (r) =>
+      r.category === category &&
+      r.guardVerified &&
+      r.span &&
+      r.sourceQuote &&
+      r.sourceOrigin !== 'reply' &&
+      r.status !== 'missing',
+  );
+}
+
+function toRefs(items: RequirementItem[]): ScopeQuoteRef[] {
+  const seen = new Set<string>();
+  const refs: ScopeQuoteRef[] = [];
+  for (const item of items) {
+    if (!item.sourceQuote) continue;
+    const key = item.status + '::' + normalizeQuote(item.sourceQuote);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    refs.push({
+      quote: item.sourceQuote,
+      status: item.status,
+      span: item.span,
+    });
+  }
+  return refs;
+}
+
+/**
+ * Compares the original request audit against a revised request text.
+ * Highlights added, removed, and changed requirements — explicitly flagging
+ * deadline changes — and preserves verbatim source excerpts from both versions.
+ */
+export function compareScopes(
+  originalResult: AnalysisResult,
+  revisedText: string,
+  revisedAuditOverride?: AnalysisResult,
+): ScopeComparisonResult {
+  const cleanedRevision = revisedText.trim();
+  const revisedAudit = revisedAuditOverride ?? runDeterministicServerAudit(cleanedRevision);
+
+  const items: ScopeDiffItem[] = [];
+  let deadlineChanged = false;
+
+  categories.forEach((category, idx) => {
+    const label = labels[idx];
+    const beforeItems = verifiedQuotesForCategory(originalResult, category);
+    const afterItems = verifiedQuotesForCategory(revisedAudit, category);
+
+    const beforeRefs = toRefs(beforeItems);
+    const afterRefs = toRefs(afterItems);
+
+    if (beforeRefs.length === 0 && afterRefs.length === 0) return;
+
+    const beforeConfirmed = beforeRefs.filter((r) => r.status === 'confirmed');
+    const afterConfirmed = afterRefs.filter((r) => r.status === 'confirmed');
+    const beforeExcluded = beforeRefs.filter((r) => r.status === 'excluded');
+    const afterExcluded = afterRefs.filter((r) => r.status === 'excluded');
+
+    // Timeline / Deadline comparison: highlight any shift in launch date or urgency
+    if (category === 'Timeline') {
+      const beforeKey = beforeRefs.map((r) => `${r.status}:${normalizeQuote(r.quote)}`).sort().join('|');
+      const afterKey = afterRefs.map((r) => `${r.status}:${normalizeQuote(r.quote)}`).sort().join('|');
+
+      let kind: ScopeChangeKind = 'unchanged';
+      let summary = 'Timeline wording did not change.';
+      if (beforeRefs.length === 0 && afterRefs.length > 0) {
+        kind = 'added';
+        deadlineChanged = true;
+        summary = `New timeline specified: “${afterRefs.map((r) => r.quote).join('”, “')}”.`;
+      } else if (beforeRefs.length > 0 && afterRefs.length === 0) {
+        kind = 'removed';
+        deadlineChanged = true;
+        summary = `Previous timeline (“${beforeRefs.map((r) => r.quote).join('”, “')}”) was removed in the revision.`;
+      } else if (beforeKey !== afterKey) {
+        kind = 'changed';
+        deadlineChanged = true;
+        summary = `Deadline changed from “${beforeRefs.map((r) => r.quote).join('”, “')}” to “${afterRefs.map((r) => r.quote).join('”, “')}”.`;
+      }
+
+      items.push({
+        id: 'diff-timeline',
+        category,
+        label,
+        kind,
+        isDeadlineChange: kind !== 'unchanged',
+        beforeQuotes: beforeRefs,
+        afterQuotes: afterRefs,
+        beforeExcerpt: excerptAround(originalResult.originalRequest, beforeRefs[0]?.span),
+        afterExcerpt: excerptAround(cleanedRevision, afterRefs[0]?.span),
+        summary,
+      });
+      return;
+    }
+
+    // Multi-item categories (Deliverable, Features & Logic, Technical Constraint):
+    // diff individual quotes so added & removed features appear as distinct rows
+    if (
+      category === 'Deliverable' ||
+      category === 'Features & Logic' ||
+      category === 'Technical Constraint'
+    ) {
+      const beforeMap = new Map<string, ScopeQuoteRef>();
+      const afterMap = new Map<string, ScopeQuoteRef>();
+      for (const r of beforeRefs) beforeMap.set(normalizeQuote(r.quote), r);
+      for (const r of afterRefs) afterMap.set(normalizeQuote(r.quote), r);
+
+      const allKeys = new Set([...beforeMap.keys(), ...afterMap.keys()]);
+      let rowNum = 0;
+
+      for (const key of allKeys) {
+        const b = beforeMap.get(key);
+        const a = afterMap.get(key);
+        rowNum += 1;
+
+        if (!b && a) {
+          const isNewlyExcluded = a.status === 'excluded';
+          items.push({
+            id: `diff-${idx}-${rowNum}`,
+            category,
+            label,
+            kind: isNewlyExcluded ? 'removed' : 'added',
+            beforeQuotes: [],
+            afterQuotes: [a],
+            afterExcerpt: excerptAround(cleanedRevision, a.span),
+            summary: isNewlyExcluded
+              ? `Explicitly excluded in revision: “${a.quote}”.`
+              : `Added in revision (${a.status}): “${a.quote}”.`,
+          });
+        } else if (b && !a) {
+          // Check if the item was moved into an explicit exclusion phrase in the revision
+          const matchedExclusion = afterExcluded.find((ex) =>
+            normalizeQuote(ex.quote).includes(key),
+          );
+          items.push({
+            id: `diff-${idx}-${rowNum}`,
+            category,
+            label,
+            kind: 'removed',
+            beforeQuotes: [b],
+            afterQuotes: matchedExclusion ? [matchedExclusion] : [],
+            beforeExcerpt: excerptAround(originalResult.originalRequest, b.span),
+            afterExcerpt: matchedExclusion
+              ? excerptAround(cleanedRevision, matchedExclusion.span)
+              : undefined,
+            summary: matchedExclusion
+              ? `Removed from scope in revision (“${b.quote}” → “${matchedExclusion.quote}”).`
+              : `Removed from revision: “${b.quote}” no longer appears.`,
+          });
+        } else if (b && a) {
+          const statusChanged = b.status !== a.status;
+          items.push({
+            id: `diff-${idx}-${rowNum}`,
+            category,
+            label,
+            kind: statusChanged ? 'changed' : 'unchanged',
+            beforeQuotes: [b],
+            afterQuotes: [a],
+            beforeExcerpt: excerptAround(originalResult.originalRequest, b.span),
+            afterExcerpt: excerptAround(cleanedRevision, a.span),
+            summary: statusChanged
+              ? `Status changed for “${a.quote}”: ${b.status} → ${a.status}.`
+              : `Kept unchanged: “${a.quote}” (${a.status}).`,
+          });
+        }
+      }
+      return;
+    }
+
+    // Category-level comparison (Pages & Scope, Visual Direction, Content & Assets, Definition of Done)
+    const beforeSig = [...beforeConfirmed, ...beforeRefs.filter((r) => r.status !== 'confirmed')]
+      .map((r) => `${r.status}:${normalizeQuote(r.quote)}`)
+      .sort()
+      .join('|');
+    const afterSig = [...afterConfirmed, ...afterRefs.filter((r) => r.status !== 'confirmed')]
+      .map((r) => `${r.status}:${normalizeQuote(r.quote)}`)
+      .sort()
+      .join('|');
+
+    let kind: ScopeChangeKind = 'unchanged';
+    let summary = `${label} remained unchanged.`;
+
+    if (beforeRefs.length === 0 && afterRefs.length > 0) {
+      kind = 'added';
+      summary = `Added ${label.toLowerCase()}: “${afterRefs.map((r) => r.quote).join('”, “')}”.`;
+    } else if (beforeRefs.length > 0 && afterRefs.length === 0) {
+      kind = 'removed';
+      summary = `Removed ${label.toLowerCase()}: “${beforeRefs.map((r) => r.quote).join('”, “')}” no longer stated.`;
+    } else if (beforeSig !== afterSig) {
+      kind = 'changed';
+      const excludedNote =
+        afterExcluded.length > beforeExcluded.length ? ' (new exclusion added)' : '';
+      summary = `Changed ${label.toLowerCase()}${excludedNote}: “${beforeRefs.map((r) => r.quote).join('”, “')}” → “${afterRefs.map((r) => r.quote).join('”, “')}”.`;
+    }
+
+    items.push({
+      id: `diff-cat-${idx}`,
+      category,
+      label,
+      kind,
+      beforeQuotes: beforeRefs,
+      afterQuotes: afterRefs,
+      beforeExcerpt: excerptAround(originalResult.originalRequest, beforeRefs[0]?.span),
+      afterExcerpt: excerptAround(cleanedRevision, afterRefs[0]?.span),
+      summary,
+    });
+  });
+
+  // Sort: deadline changes first, then added, changed, removed, unchanged
+  const rank: Record<ScopeChangeKind, number> = {
+    added: 1,
+    changed: 2,
+    removed: 3,
+    unchanged: 4,
+  };
+  items.sort((a, b) => {
+    if (a.isDeadlineChange && !b.isDeadlineChange) return -1;
+    if (!a.isDeadlineChange && b.isDeadlineChange) return 1;
+    return rank[a.kind] - rank[b.kind];
+  });
+
+  return {
+    comparedAt: new Date().toISOString(),
+    originalText: originalResult.originalRequest,
+    revisedText: cleanedRevision,
+    originalReadiness: readiness(originalResult).percent,
+    revisedReadiness: readiness(revisedAudit).percent,
+    deadlineChanged,
+    addedCount: items.filter((i) => i.kind === 'added').length,
+    removedCount: items.filter((i) => i.kind === 'removed').length,
+    changedCount: items.filter((i) => i.kind === 'changed').length,
+    unchangedCount: items.filter((i) => i.kind === 'unchanged').length,
+    items,
+  };
+}
