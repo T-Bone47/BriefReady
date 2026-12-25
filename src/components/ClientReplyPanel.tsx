@@ -15,13 +15,14 @@ import { getSampleReply } from '../data/specimens';
 import { replySegments } from '../engine/segments';
 
 interface Props {
+  draftReply: string;
+  setDraftReply: (text: string) => void;
   result: AnalysisResult;
   onUpdate: (next: AnalysisResult) => void;
   notify: (msg: string) => void;
 }
 
-export function ClientReplyPanel({ result, onUpdate, notify }: Props) {
-  const [draftReply, setDraftReply] = useState('');
+export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraftReply }: Props) {
   const [replyError, setReplyError] = useState('');
   const records = result.replyEvidence ?? [];
   const beforeCoverage = readiness({

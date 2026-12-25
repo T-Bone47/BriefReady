@@ -7,12 +7,13 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { AnalysisResult, ScopeChangeKind, ScopeComparisonResult } from '../types/brief';
-import { compareScopes } from '../../server/src/scopeCompare';
+import { compareScopes, scopeRisks } from '../../server/src/scopeCompare';
 import { formatScopeComparisonExport } from '../engine/export';
 import { getSampleRevision } from '../data/specimens';
 
 interface Props {
   result: AnalysisResult;
+  revisions: ScopeComparisonResult[];
   comparison: ScopeComparisonResult | null;
   revisedDraft: string;
   onChangeDraft: (text: string) => void;
@@ -24,12 +25,19 @@ interface Props {
 export function ScopeComparePanel({
   result,
   comparison,
+  revisions,
   revisedDraft,
   onChangeDraft,
   onCompared,
   copy,
   notify,
 }: Props) {
+  const risks = comparison ? scopeRisks(comparison) : [];
+  function editRevision(text: string) {
+    setError('');
+    setFilter('all');
+    onChangeDraft(text);
+  }
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<'all' | 'deadline' | ScopeChangeKind>('all');
 
@@ -83,7 +91,7 @@ export function ScopeComparePanel({
           type="button"
           className="secondary"
           onClick={() => {
-            onChangeDraft(getSampleRevision(result.originalRequest));
+            editRevision(getSampleRevision(result.originalRequest));
             setError('');
           }}
         >
@@ -92,6 +100,25 @@ export function ScopeComparePanel({
         </button>
       </div>
 
+      <div className="version-track">
+        <b>Scope timeline</b>
+        <p>Each comparison uses the original request. Client replies only update the working brief.</p>
+        <ol>
+          <li><details><summary>Original request</summary><p>{result.originalRequest}</p></details></li>
+          {[...revisions].reverse().map((item, index) => (
+            <li key={item.comparedAt}>
+              <button aria-pressed={comparison === item} onClick={() => {
+                if (revisedDraft.trim() && !comparison && !confirm('Replace the unreviewed revision text?')) return;
+                editRevision(item.revisedText);
+              }}>
+                <strong>Revision {index + 1}</strong>
+                <span>{item.addedCount} added · {item.changedCount} changed · {item.removedCount} removed</span>
+                <small>{item.revisedText.slice(0, 86)}{item.revisedText.length > 86 && '…'}</small>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
       <div className="r3-input-card">
         <label className="field">
           <span className="row">
@@ -103,7 +130,7 @@ export function ScopeComparePanel({
             value={revisedDraft}
             placeholder="Paste the updated or revised project request to compare against the original…"
             onChange={(e) => {
-              onChangeDraft(e.target.value);
+              editRevision(e.target.value);
               if (error) setError('');
             }}
           />
@@ -158,6 +185,11 @@ export function ScopeComparePanel({
             </div>
           </div>
 
+          <div className={'risk-review' + (risks.length ? ' flagged' : '')}>
+            <b>Scope risk review</b>
+            {risks.length ? <ul>{risks.map(risk => <li key={risk}>{risk}</li>)}</ul> :
+              <p>No automatic risk flags. Check the wording before agreeing to the revision.</p>}
+          </div>
           {comparison.deadlineChanged && (
             <div className="r3-deadline-alert" role="alert">
               <AlertTriangle size={18} />

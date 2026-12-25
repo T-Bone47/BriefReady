@@ -108,7 +108,7 @@ export function ReportPrint({ result, includeEvidence }: Props) {
         <strong>{percent}%</strong>
         <div>
           <b>
-            {settled} of {rows.length} kickoff decisions confirmed in the original request
+            {settled} of {rows.length} kickoff decisions confirmed by verified evidence
           </b>
           <p>{recommendation}</p>
         </div>
@@ -131,7 +131,7 @@ export function ReportPrint({ result, includeEvidence }: Props) {
       )}
       {open.length > 0 && (
         <>
-          <h2>Open decisions in the original request</h2>
+          <h2>Open decisions</h2>
           <p>{open.map((b) => b.label).join('  ·  ')}</p>
         </>
       )}
@@ -169,7 +169,7 @@ export function ReportPrint({ result, includeEvidence }: Props) {
           {result.acceptanceChecks!.map((c) => (
             <p key={c.id}>
               <b>[{c.status.toUpperCase()}]</b> {c.deliverable} — {c.expectedResult}
-              {c.notes.trim() ? ' (Note: ' + c.notes.trim() + ')' : ''}
+
             </p>
           ))}
         </>
@@ -209,4 +209,42 @@ export function ReportPrint({ result, includeEvidence }: Props) {
       )}
     </section>
   );
+}
+
+export function HandoverPrint({ result }: { result: AnalysisResult }) {
+  const checks = result.acceptanceChecks ?? [];
+  const stats = acceptanceSummary(checks);
+  const outside = exclusions(result);
+  return <section className="printout handover">
+    <div className="print-head">
+      <b><img src="/logo.svg" alt="" />BriefReady</b>
+      <span>Handover / {result.requestId} · {new Date().toLocaleDateString('en-GB')}</span>
+    </div>
+    <h1>{reportName(result)}</h1>
+    <div className="print-summary">
+      <strong>{stats.percent}%</strong>
+      <div><b>{stats.readyForSignOff ? 'Ready for client sign-off' : 'Handover review · open items remain'}</b>
+        <p>{stats.passed} passed · {stats.failed} failed · {stats.pending} pending</p>
+      </div>
+    </div>
+    {(['failed', 'pending', 'passed'] as const).map(status => {
+      const group = checks.filter(check => check.status === status);
+      if (!group.length) return null;
+      return <div key={status}>
+        <h2>{status === 'failed' ? 'Issues to resolve' : status === 'pending' ? 'Awaiting verification' : 'Verified deliverables'}</h2>
+        {group.map(check => <div key={check.id} className="handover-entry">
+          <b>{status.toUpperCase()} · {check.deliverable}</b>
+          <p>{check.expectedResult}</p>
+          {check.notes.trim() && <p><strong>{status === 'failed' ? 'Issue' : 'Note'}</strong> · {check.notes}</p>}
+        </div>)}
+      </div>;
+    })}
+    {outside.length > 0 && <><h2>Outside the agreed scope</h2>
+      {outside.map(r => <p key={r.id}>“{r.sourceQuote}”</p>)}</>}
+    <div className="handover-entry">
+      <h2>Client review</h2>
+      <p>Reviewed by ______________________     Date _________________</p>
+      <p>Decision and follow-up ______________________________________</p>
+    </div>
+  </section>;
 }

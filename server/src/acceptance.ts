@@ -113,7 +113,7 @@ export function syncAcceptanceChecks(
 
   // Keep custom checks or user-edited checks that were added manually
   for (const check of existing) {
-    if (!usedIds.has(check.id) && (check.editedByUser || !check.sourceQuote)) {
+    if (!usedIds.has(check.id) && (!check.sourceQuote || (check.editedByUser && check.sourceOrigin !== 'reply'))) {
       merged.push(check);
     }
   }

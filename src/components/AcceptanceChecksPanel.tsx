@@ -14,6 +14,7 @@ import { acceptanceSummary, syncAcceptanceChecks } from '../../server/src/accept
 import { formatHandoverReport } from '../engine/export';
 
 interface Props {
+  print: () => void;
   result: AnalysisResult;
   checks: AcceptanceCheck[];
   onChangeChecks: (next: AcceptanceCheck[]) => void;
@@ -23,6 +24,7 @@ interface Props {
 
 export function AcceptanceChecksPanel({
   result,
+  print,
   checks,
   onChangeChecks,
   copy,
@@ -81,10 +83,13 @@ export function AcceptanceChecksPanel({
           <h2>Acceptance &amp; sign-off checks</h2>
           <p className="r3-subtitle">
             Confirmed deliverables become editable sign-off checks with expected results. Mark each
-            check passed, failed, or pending and export a shared handover report.
+            check passed, failed, or pending. Handover exports include your notes. For PDF select Save as PDF in the print dialog.
           </p>
         </div>
         <div className="buttons">
+          <button type="button" className="primary" disabled={!checks.length} onClick={print}>
+            Handover PDF
+          </button>
           <button
             type="button"
             className="secondary"

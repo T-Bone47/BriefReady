@@ -1,6 +1,7 @@
+import { Projects, type Snapshot } from './components/Projects';
 import { ApiKeyModal } from './components/ApiKeyModal';
 import { readKey } from './services/personal';
-import { getProviderMeta } from './data/providers';
+import { getProviderMeta, type AiProviderId } from './data/providers';
 import { KeyRound } from 'lucide-react';
 import { PullCordLamp } from './components/PullCordLamp';
 import { useEffect, useRef, useState } from 'react';
@@ -29,6 +30,8 @@ export default function App() {
   const [text, setText] = useState('');
   const [result, setResult] = useState<AnalysisResult>();
   const [tour, setTour] = useState(false);
+  const [guided, setGuided] = useState(false);
+  const [saved, setSaved] = useState<Snapshot>();
   const [received, setReceived] = useState(false);
   const [loading, setLoading] = useState(false);
   const pending = useRef<AbortController>();
@@ -44,7 +47,7 @@ export default function App() {
   const gemini = Boolean((config ? health?.reachable : health?.geminiConfigured) && !forceLocal && !qa);
   const engine = result
     ? result.engineMode.startsWith('live-')
-      ? provider
+      ? getProviderMeta(result.engineMode.split('-')[1] as AiProviderId).shortName
       : 'Local mode'
     : qa
       ? 'Demo test'
@@ -98,6 +101,7 @@ export default function App() {
         config,
       );
       if (controller.signal.aborted) return;
+      setSaved(undefined);
       setResult(analysis);
     } catch (e) {
       if (controller.signal.aborted) return;
@@ -164,6 +168,14 @@ export default function App() {
             </div>
           </div>
           <nav>
+            {!result && <Projects disabled={loading} open={item => {
+              if (text.trim() && !confirm('Replace your current input with this saved project?')) return;
+              setText(item.initial.originalRequest);
+              setSaved(item);
+              setResult(item.initial);
+              setError('');
+              setMessage('');
+            }} />}
             <button className="help" aria-label="How it works" onClick={() => show('help')}>
               <CircleHelp size={16} />
               <span>How it works</span>
@@ -183,7 +195,7 @@ export default function App() {
                 aria-label="New review"
                 onClick={() => {
                   if (
-                    window.confirm('Start a new review? Your current report and edits will be cleared.')
+                    window.confirm('Leave this report? Only autosaved work will remain in Projects.')
                   ) {
                     setText('');
                     setResult(undefined);
@@ -204,9 +216,12 @@ export default function App() {
         <WorkspaceView
           key={result.requestId}
           initial={result}
+          saved={saved}
+          guided={guided}
           notify={notify}
           tour={tour}
           onBack={() => {
+            setGuided(false);
             setTour(false);
             setResult(undefined);
             setMessage('');
@@ -215,10 +230,12 @@ export default function App() {
       ) : (
         <IntakeView
           received={received}
-          startTour={() => {
+          startTour={(round3 = false) => {
+            setSaved(undefined);
+            setGuided(round3);
             setMessage('');
             setTour(true);
-            setResult(preview(samples[0].text, true));
+            setResult(preview(samples[0].text, !round3));
           }}
           text={text}
           change={(v) => {
@@ -308,7 +325,7 @@ export default function App() {
                 BriefReady to {provider}. Remove sensitive details first.
               </p>
               <p>
-                Drafts stay in memory and are lost on reload or exit. Your theme and optional personal
+                Drafts stay in memory unless you enable autosave. Saved projects include client messages and notes in unencrypted browser storage. Delete them from Projects. Your theme and optional personal
                 key settings use browser storage. Manage keys from the editor header. Nothing is sent to
                 clients automatically.
               </p>

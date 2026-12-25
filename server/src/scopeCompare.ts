@@ -251,7 +251,12 @@ export function compareScopes(
     comparedAt: new Date().toISOString(),
     originalText: originalResult.originalRequest,
     revisedText: cleanedRevision,
-    originalReadiness: readiness(originalResult).percent,
+    originalReadiness: readiness({
+      ...originalResult,
+      requirements: originalResult.requirements
+        .filter(r => r.sourceOrigin !== 'reply')
+        .map(r => ({ ...r, resolvedByReplyId: undefined })),
+    }).percent,
     revisedReadiness: readiness(revisedAudit).percent,
     deadlineChanged,
     addedCount: items.filter((i) => i.kind === 'added').length,
@@ -260,4 +265,32 @@ export function compareScopes(
     unchangedCount: items.filter((i) => i.kind === 'unchanged').length,
     items,
   };
+}
+
+/** Explain review triggers from verified changes, without estimating cost or effort. */
+export function scopeRisks(diff: ScopeComparisonResult): string[] {
+  const risks: string[] = [];
+  const changes = diff.items.filter(i => i.kind !== 'unchanged');
+  const extra = changes.flatMap(i => {
+    if (!['Deliverable', 'Technical Constraint', 'Features & Logic', 'Pages & Scope'].includes(i.category)) return [];
+    return i.afterQuotes.filter(a => a.status === 'confirmed' &&
+      !i.beforeQuotes.some(b => b.status === 'confirmed' && normalizeQuote(b.quote) === normalizeQuote(a.quote)));
+  });
+  if (extra.length) {
+    risks.push('Recheck effort for ' + extra.map(q => '“' + q.quote + '”').join(', ') +
+      '. Confirm any price adjustment before accepting the revision.');
+    if (!diff.deadlineChanged) risks.push('No timeline adjustment detected. Check capacity for the revised work.');
+  }
+  if (diff.deadlineChanged) {
+    const timing = changes.find(i => i.isDeadlineChange);
+    const dates = timing?.afterQuotes.map(q => q.quote).join(', ');
+    risks.push(dates ? 'Timeline changed to “' + dates + '”. Confirm feasibility and dependencies.'
+      : 'The revised request omits the previous timeline. Agree on a new launch date.');
+  }
+  if (changes.some(i => i.kind === 'removed' && i.beforeQuotes.some(q => q.status === 'confirmed'))) {
+    risks.push('An earlier commitment disappeared. Confirm whether it was cancelled or simply omitted.');
+  }
+  if (diff.revisedReadiness < diff.originalReadiness)
+    risks.push('Fewer kickoff decisions are confirmed. Resolve the gaps before quoting.');
+  return risks;
 }

@@ -163,6 +163,7 @@ export interface AnalysisResult {
   requirements: RequirementItem[];
   briefFields: BriefField[];
   questions: ClientQuestion[];
+  answeredQuestions?: ClientQuestion[];
   checklist: ChecklistItem[];
   quoteGuardLog: QuoteGuardEntry[];
   quotePassRate: number;

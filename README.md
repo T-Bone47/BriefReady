@@ -6,7 +6,7 @@ BriefReady helps freelancers and small teams turn a client message into a projec
 
 ## Try the demo
 
-Open the app and select **Try interactive demo**. The four-step walkthrough runs in your browser without an account or API key. Select **Inspect** to see why Quote Guard rejects a fabricated Stripe requirement. Exit the demo to return to your draft.
+Open the app and select **Try interactive demo**. The seven-step walkthrough runs in your browser without an account or API key. Select **Inspect** to see why Quote Guard rejects a fabricated Stripe requirement. Exit the demo to return to your draft.
 
 For a hands-on review, choose **Always use local analysis in this tab** under **Privacy & settings**, then select **Website redesign** and **Run evidence audit**.
 
@@ -23,6 +23,8 @@ Select **modern** to highlight the original wording. Edit a field in **Project b
 
 ## Round 3 improvements
 
+Select **Round 3 walkthrough** to match a reply, accept answers, compare a revised request and try sample sign-off results. This separate three-step tour runs locally and leaves your input intact.
+
 1. **Client reply review (`Client reply` tab).** Paste a client’s follow-up message and match exact Quote-Guard-verified quotes to open questions. Accept or reject each proposed answer individually. Accepted answers update the editable brief, recalculate the kickoff readiness score, sync new deliverables into Sign-off checks, and keep both the original request and client reply visible as evidence.
 2. **Scope comparison (`Scope diff` tab & `POST /api/compare`).** Compare the original request with a revised version to highlight **added**, **changed**, and **removed** requirements—explicitly flagging **deadline changes**—with verbatim source excerpts from both versions and one-click Markdown change-summary export.
 3. **Acceptance checks (`Sign-off` tab).** Turn Quote-Guard-confirmed deliverables (from both the original request and accepted client replies) into editable sign-off checks with concrete expected results. Mark each check **Passed**, **Failed**, or **Pending**, log issue notes, track sign-off progress, and export a shared **Handover & sign-off report** (`.md`, clipboard, or Print / PDF).
@@ -31,10 +33,14 @@ Select **modern** to highlight the original wording. Edit a field in **Project b
 
 - **Evidence.** Paste a message or import a TXT or Markdown file. The live preview uses local rules. Quote Guard checks each proposed quote against the original text, including case, and records its position. Unsupported quotes stay out of the brief.
 - **Exclusions.** Try **Bakery catalog** to see why “No checkout or online payments” keeps both features out of scope. Other examples cover competing dates, changes of mind and unclear ownership.
-- **Readiness.** Each of the five kickoff decisions contributes 20% when the original request fully supports it. Partial or conflicting answers earn no credit. Edits and checklist progress leave the evidence score unchanged.
+- **Readiness.** Each of the five kickoff decisions contributes 20% when the request or accepted replies fully support it. Partial or conflicting answers earn no credit. Edits and checklist progress leave the evidence score unchanged.
 - **Exports.** **Print / PDF** lets you add a title and optionally include the request and matched quotes. It omits reviewer notes. **Copy report** and **Markdown** include the original text and notes. Review them before sharing.
 
-> **Save your work before refreshing.** Reports live in memory. Download Markdown or use your browser’s **Save as PDF** option to keep a copy.
+### Resume a review
+
+Select **Enable autosave** in a report to keep the review, client replies, compared versions and sign-off notes in this browser. Use **Projects** on the home screen to reopen or delete it. Disabling autosave leaves the last saved copy intact. Storage is unencrypted and specific to this browser and site. Avoid shared devices. Without autosave, export before leaving.
+
+**Scope diff** lists compared versions in a timeline against the original request. Editing an unreviewed revision hides previous results. Risk flags highlight changes to effort, timing and missing commitments. Use these prompts to guide a manual estimate. **Sign-off → Handover PDF** includes issue notes. Choose Save as PDF in the browser print dialog.
 
 ## Local setup
 
@@ -92,8 +98,8 @@ Express rejects disallowed origins, caps JSON bodies at 20 KB and disables cachi
 | `GET /api/health` | Returns `{ status: "ok", service: "briefready-api", geminiConfigured }` |
 | `POST /api/analyze` | Runs server-side Gemini extraction when `GEMINI_API_KEY` is set, or deterministic local rules otherwise |
 | `POST /api/personal` | Runs an audit with a caller-supplied provider key via `X-Provider`, `X-Provider-Key` and `X-Model` headers (`gemini`, `anthropic`, `groq`, `openai`) |
+| `POST /api/compare` | Compares `originalText` and `revisedText` with local rules |
 | `POST /api/test-key` | Tests connectivity for a caller-supplied provider, model and key |
-| `POST /api/compare` | Compares an original and revised request, flagging added, removed, changed, and deadline differences |
 
 ## Environment variables
 

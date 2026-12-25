@@ -5,7 +5,7 @@ import { createApp } from '../src/app.js';
 import { readiness } from '../src/audit.js';
 import { runDeterministicServerAudit as audit } from '../src/deterministicFallback.js';
 import { applyReplyEvidence, matchClientReply } from '../src/replyReview.js';
-import { compareScopes } from '../src/scopeCompare.js';
+import { compareScopes, scopeRisks } from '../src/scopeCompare.js';
 import {
   acceptanceSummary,
   generateAcceptanceChecks,
@@ -78,6 +78,11 @@ test('Improvement 1: matches exact quotes from client reply and updates brief + 
   const full = applyReplyEvidence(original, [allAccepted]);
   assert.equal(readiness(full).percent, 100);
   assert.equal(full.briefFields[5].isUnresolved, false);
+
+  assert.ok(!full.questions.some(q => q.linkedGap === 'Deadline'));
+  assert.ok(full.answeredQuestions?.some(q => q.linkedGap === 'Deadline'));
+  assert.ok(applyReplyEvidence(full, []).questions.some(q => q.linkedGap === 'Deadline'));
+  assert.equal(compareScopes(full, original.originalRequest).originalReadiness, 0);
 
   // Export includes both original request and client reply evidence
   const exported = formatExport(full);
@@ -187,4 +192,37 @@ test('Improvement 3: turns confirmed deliverables into editable sign-off checks,
   assert.ok(handover.includes('[FAILED]'));
   assert.ok(handover.includes('Portfolio lightbox clips on 375px mobile viewport'));
   assert.ok(handover.includes('Confirmed exclusions'));
+});
+
+test('scope review distinguishes extra work, timeline changes and an unchanged baseline', () => {
+  const original = audit('Build a website with a contact form by 10 May 2027.');
+  assert.deepEqual(scopeRisks(compareScopes(original, original.originalRequest)), []);
+  const extra = compareScopes(original, 'Build a website with a contact form and login by 10 May 2027.');
+  assert.match(scopeRisks(extra).join(' '), /login/i);
+  assert.match(formatScopeComparisonExport(extra), /Check capacity/);
+  const changed = compareScopes(original, 'Build a website with a contact form by 12 June 2027.');
+  assert.match(scopeRisks(changed).join(' '), /12 June/);
+});
+
+test('reply undo preserves custom and edited questions and clears withdrawn sign-off checks', () => {
+  const base = audit('Build a modern website quickly.');
+  base.questions.push({id:'extra', question:'Who approves?', linkedGap:'Custom', selected:true, priority:'normal'});
+  const q = base.questions.find(q => q.linkedGap === 'Deadline')!;
+  q.editedByUser = true;
+  const reply = matchClientReply(base, 'Include a contact form. Launch date is 20 June 2027.');
+  reply.proposals.forEach(p => p.decision = 'accepted');
+  const result = applyReplyEvidence(base, [reply]);
+  assert.ok(result.questions.some(item => item.id === q.id));
+  assert.ok(result.questions.some(item => item.id === 'extra'));
+  const checks = generateAcceptanceChecks(result);
+  checks.forEach(check => check.editedByUser = true);
+  assert.ok(checks.some(check => check.sourceOrigin === 'reply'));
+  assert.ok(!syncAcceptanceChecks(checks, applyReplyEvidence(result, [])).some(check => check.sourceOrigin === 'reply'));
+});
+
+test('a reference domain remains intact without creating an app deliverable', () => {
+  const base = audit('Build a modern website quickly.');
+  const reply = matchClientReply(base, 'Visual references: like linear.app and stripe.com.');
+  assert.ok(reply.proposals.some(p => p.proposedQuote.includes('linear.app and stripe.com')));
+  assert.ok(!reply.proposals.some(p => p.category === 'Deliverable'));
 });

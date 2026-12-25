@@ -19,7 +19,7 @@ const extraReplyPatterns: [RequirementCategory, RegExp, string][] = [
   // Visual references (URLs, brand comparisons, colour/typography notes)
   [
     'Visual Direction',
-    /\b(?:https?:\/\/[^\s,;]+|(?:like|similar to|inspired by|references?:)\s+[^.!?\n]{3,120})/gi,
+    /\b(?:https?:\/\/[^\s,;]+|(?:like|similar to|inspired by|references?:)\s+(?:[^.!?\n]|\.(?=[a-z0-9])){3,120})/gi,
     'Client shared concrete visual reference wording in their reply.',
   ],
   // Natural page lists without trailing "pages" keyword when answering a page question
@@ -66,7 +66,7 @@ function labelToCategory(linkedGap: string): RequirementCategory | undefined {
 
 function questionMatchesCategory(q: ClientQuestion, category: RequirementCategory): boolean {
   const mapped = labelToCategory(q.linkedGap);
-  if (mapped === category) return true;
+  if (mapped) return mapped === category;
   const text = (q.question + ' ' + q.linkedGap).toLowerCase();
   switch (category) {
     case 'Deliverable':
@@ -299,7 +299,7 @@ export function applyReplyEvidence(
       return {
         ...field,
         isUnresolved,
-        sourceHint: quotes.length ? quotes.join(' · ') : field.sourceHint,
+        sourceHint: quotes.length ? quotes.join(' · ') : undefined,
       };
     }
 
@@ -310,6 +310,17 @@ export function applyReplyEvidence(
       sourceHint: quotes.length ? quotes.join(' · ') : undefined,
     };
   });
+
+  // Archive only fully resolved generated questions. Undo restores the original selection.
+  const questions: ClientQuestion[] = [];
+  const answeredQuestions: ClientQuestion[] = [];
+  for (const q of [...result.questions, ...(result.answeredQuestions ?? [])]) {
+    const category = labelToCategory(q.linkedGap);
+    const resolved = category && !q.editedByUser &&
+      group(category).some(item => item.resolvedByReplyId) && !group(category).some(isOpen);
+    (resolved ? answeredQuestions : questions).push(q);
+  }
+  questions.sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high'));
 
   const nextChecklist = result.checklist.map((item) => {
     const field = nextBriefFields.find((f) => f.id === item.fieldId);
@@ -347,6 +358,8 @@ export function applyReplyEvidence(
     requirements: mergedRequirements,
     briefFields: nextBriefFields,
     checklist: nextChecklist,
+    questions,
+    answeredQuestions,
     replyEvidence: replyRecords,
   };
 }

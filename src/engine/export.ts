@@ -4,6 +4,7 @@ import type {
   ScopeComparisonResult,
 } from '../types/brief';
 
+import { scopeRisks } from '../../server/src/scopeCompare.js';
 import { readiness } from '../../server/src/audit';
 import { acceptanceSummary } from '../../server/src/acceptance';
 
@@ -139,6 +140,9 @@ export function formatScopeComparisonExport(
   const unchangedItems = comparison.items.filter((i) => i.kind === 'unchanged');
 
   const sections: string[] = [header.join('\n')];
+
+  const risks = scopeRisks(comparison);
+  if (risks.length) sections.push(['## Scope risks', ...risks.map(r => '- ' + r)].join('\n'));
 
   if (changedItems.length) {
     sections.push(

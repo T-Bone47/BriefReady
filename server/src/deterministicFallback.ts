@@ -56,6 +56,8 @@ export function extractLocal(text: string): Candidate[] {
   for (const [category, pattern] of patterns) {
     for (const match of text.matchAll(pattern)) {
       const sourceQuote = match[0];
+      // A domain suffix such as linear.app is not a requested deliverable.
+      if (category === 'Deliverable' && text[match.index! - 1] === '.') continue;
       if (
         items.some(
           (i) =>

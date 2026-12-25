@@ -1,5 +1,9 @@
+import { getSampleReply, getSampleRevision } from '../data/specimens';
+import { compareScopes } from '../../server/src/scopeCompare';
+import { applyReplyEvidence, matchClientReply } from '../../server/src/replyReview';
 import { WorkflowRail } from './WorkflowRail';
-import { useRef, useState } from 'react';
+import { saveProject, type Snapshot } from './Projects';
+import { useEffect, useRef, useState } from 'react';
 import {
   Columns2,
   ArrowLeft,
@@ -33,7 +37,7 @@ import { ClientReplyPanel } from './ClientReplyPanel';
 import { ScopeComparePanel } from './ScopeComparePanel';
 import { AcceptanceChecksPanel } from './AcceptanceChecksPanel';
 import { statusNames, statuses } from './IntakeView';
-import { PrintOptions, ReportPrint } from './ReportPrint';
+import { PrintOptions, ReportPrint, HandoverPrint } from './ReportPrint';
 import { isOpen, readiness } from '../../server/src/audit';
 import { generateAcceptanceChecks, syncAcceptanceChecks } from '../../server/src/acceptance';
 import { formatExport, exclusions, taskDetail } from '../engine/export';
@@ -59,25 +63,47 @@ const tabs = [
 type Tab = (typeof tabs)[number];
 
 interface Props {
+  saved?: Snapshot;
+  guided: boolean;
   tour: boolean;
   initial: AnalysisResult;
   onBack: () => void;
   notify: (msg: string) => void;
 }
 
-export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
-  const [compare, setCompare] = useState(tour);
+export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: Props) {
+  const [handover, setHandover] = useState(false);
+  useEffect(() => {
+    if (!handover) return;
+    const finish = () => setHandover(false);
+    window.addEventListener('afterprint', finish);
+    const frame = requestAnimationFrame(() => {
+      try { window.print(); } finally { finish(); }
+    });
+    return () => {
+      window.removeEventListener('afterprint', finish);
+      cancelAnimationFrame(frame);
+    };
+  }, [handover]);
+  const [compare, setCompare] = useState(tour && !guided);
   const [trace, setTrace] = useState('');
   const [includeEvidence, setIncludeEvidence] = useState(false);
 
-  const [result, setResultState] = useState<AnalysisResult>(() => ({
+  const [result, setResultState] = useState<AnalysisResult>(() => saved?.result ?? ({
     ...initial,
     acceptanceChecks: initial.acceptanceChecks ?? generateAcceptanceChecks(initial),
   }));
 
+  const originalState = useRef(result);
+
   // Persist Scope Comparison state across tab switches
-  const [revisedDraft, setRevisedDraft] = useState('');
-  const [scopeComparison, setScopeComparison] = useState<ScopeComparisonResult | null>(null);
+  const [draftReply, setDraftReply] = useState(saved?.draftReply ?? '');
+  const [revisedDraft, setRevisedDraft] = useState(saved?.revisedDraft ?? '');
+  const [revisions, setRevisions] = useState<ScopeComparisonResult[]>(saved?.revisions ?? []);
+  const scopeComparison = revisions.find(r => r.revisedText === revisedDraft.trim()) ?? null;
+  const [projectId] = useState(() => saved?.id ?? crypto.randomUUID());
+  const [autosave, setAutosave] = useState(!!saved);
+  const [saveError, setSaveError] = useState(false);
 
   function setResult(next: AnalysisResult) {
     setResultState(next);
@@ -92,13 +118,14 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
     setResultState({ ...result, acceptanceChecks: nextChecks });
   }
 
+  const baselineFields = result.replyEvidence?.length
+    ? applyReplyEvidence(initial, result.replyEvidence).briefFields
+    : initial.briefFields;
+
   function leave() {
     if (
-      (result.requirements === initial.requirements &&
-        result.briefFields === initial.briefFields &&
-        !task &&
-        !question &&
-        !revisedDraft) ||
+      tour || autosave || (result === originalState.current && !draftReply &&
+        !task && !question && !revisedDraft && revisions.length === 0) ||
       window.confirm('Return to your request? Report edits will be lost.')
     )
       onBack();
@@ -106,7 +133,19 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
 
   const messageDialog = useRef<HTMLDialogElement>(null);
   const reportNav = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<Tab>('Evidence');
+  const [tab, setTab] = useState<Tab>(guided ? 'Client reply' :
+    saved && tabs.includes(saved.tab as Tab) ? saved.tab as Tab : 'Evidence');
+
+  useEffect(() => {
+    if (tour || !autosave) return;
+    try {
+      saveProject({ id: projectId, initial, result, draftReply, revisedDraft, revisions, tab, updated: Date.now() });
+      setSaveError(false);
+    } catch {
+      setSaveError(true);
+      setAutosave(false);
+    }
+  }, [autosave, projectId, tour, initial, result, draftReply, revisedDraft, revisions, tab]);
   const [active, setActive] = useState(() =>
     window.matchMedia('(max-width:900px)').matches
       ? ''
@@ -139,6 +178,9 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
     if (tour) setCompare(false);
     setTab(next);
     const nav = reportNav.current;
+    if (nav) requestAnimationFrame(() => {
+      nav.querySelector('button[aria-pressed="true"]')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    });
     if (nav && nav.parentElement!.getBoundingClientRect().top < 0)
       nav.parentElement!.scrollIntoView({ block: 'start' });
   }
@@ -232,6 +274,37 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
     checklist.length,
   ];
 
+  const guideStep = tab === 'Scope diff' ? 2 : tab === 'Sign-off' ? 3 : 1;
+  const matchedReply = result.replyEvidence?.[0];
+  const hasDecision = acceptanceChecks.some(c => c.status !== 'pending');
+  function advanceGuide() {
+    if (guideStep === 1) {
+      if (tab !== 'Client reply') goTo('Client reply');
+      else if (!matchedReply) {
+        if (draftReply.trim() && (draftReply.trim().length < 4 || draftReply.trim().length > 3000))
+          return notify('Use 4 to 3,000 characters for a reply.');
+        const reply = matchClientReply(result, draftReply.trim() || getSampleReply(result.originalRequest));
+        updateResultWithReply(applyReplyEvidence(result, [reply]));
+        setDraftReply('');
+      } else if (matchedReply.proposals.some(p => p.decision === 'pending')) {
+        updateResultWithReply(applyReplyEvidence(result, (result.replyEvidence ?? []).map(record =>
+          record !== matchedReply ? record : { ...record, proposals: record.proposals.map(p =>
+            p.decision === 'pending' ? { ...p, decision: 'accepted' as const } : p) })));
+      } else goTo('Scope diff');
+    } else if (guideStep === 2) {
+      if (!scopeComparison) {
+        const revision = revisedDraft.trim() || getSampleRevision(result.originalRequest);
+        if (revision.length < 10 || revision.length > 3000) return notify('Use 10 to 3,000 characters for a revision.');
+        setRevisedDraft(revision);
+        setRevisions(prev => [compareScopes(result, revision), ...prev]);
+      } else goTo('Sign-off');
+    } else if (!hasDecision && acceptanceChecks.length) {
+      updateChecks(acceptanceChecks.map((check, i) => i === 0 ? { ...check, status: 'passed' } :
+        i === 1 ? { ...check, status: 'failed', notes: 'Sample issue — retest on a narrow screen.' } : check));
+    } else return leave();
+    requestAnimationFrame(() => document.querySelector('.tour-guide')?.scrollIntoView({block:'start'}));
+  }
+
   return (
     <main className="wrap report">
       <WorkflowRail step={railStep} />
@@ -248,6 +321,9 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
             </span>
           </h1>
           <div className="review-links">
+            {!tour && <button className="back save-toggle" aria-pressed={autosave} onClick={() => {
+              if (autosave || confirm('Save this review, client messages, notes and future edits in this browser? Storage is unencrypted. Avoid shared devices. Delete saved reviews from Projects.')) setAutosave(!autosave);
+            }}>{autosave ? 'Autosave on' : 'Enable autosave'}</button>}
             <button
               className="back"
               aria-expanded={compare}
@@ -335,7 +411,25 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
           </span>
         </div>
       </section>
-      {tour && (
+      {saveError && <p role="alert" className="notice">Autosave failed. Export your work before leaving or free browser storage and retry.</p>}
+      {guided && <div className="tour-guide" aria-live="polite">
+        <div>
+          <b>Round 3 walkthrough · {guideStep} of 3 · Local demo</b>
+          <p>{guideStep === 1
+            ? (matchedReply ? 'Inspect each quote below. Accept or reject individual answers, or accept the remaining sample answers to update readiness.' : 'Match a sample client reply to the missing decisions in this five-word request.')
+            : guideStep === 2
+              ? 'Compare the revision against the original request. Review the deadline, new work and source excerpts below.'
+              : 'Record sample results or mark checks yourself. Choose Handover PDF below to review the issues before sign-off.'}</p>
+        </div>
+        <button className="primary" onClick={advanceGuide}>
+          {guideStep === 1 ? tab !== 'Client reply' ? 'Return to replies' : !matchedReply ? 'Match sample reply'
+            : matchedReply.proposals.some(p => p.decision === 'pending') ? 'Accept remaining' : 'Review revisions'
+            : guideStep === 2 ? scopeComparison ? 'Review sign-off' : 'Compare revision'
+            : hasDecision || !acceptanceChecks.length ? 'Finish demo' : 'Try sample results'}
+          <ArrowRight size={16}/>
+        </button>
+      </div>}
+      {tour && !guided && (
         <div className="tour-guide" aria-live="polite">
           <div>
             <b>Interactive demo · {tabs.indexOf(tab) + 1} of {tabs.length}</b>
@@ -401,11 +495,11 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
           })}
           <button
             onClick={() => {
-              goTo('Client reply');
+              goTo('Questions');
               requestAnimationFrame(() => reportNav.current?.scrollIntoView({ block: 'start' }));
             }}
           >
-            Review client reply or questions ({selected}) <ArrowRight size={15} />
+            Review questions ({selected}) <ArrowRight size={15} />
           </button>
         </div>
       </section>
@@ -441,6 +535,7 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
             const count = tabCounts[index];
             return (
               <button
+                title={name}
                 key={name}
                 aria-label={name}
                 aria-pressed={tab === name}
@@ -675,7 +770,7 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
                     disabled={!briefFields.some((b) => b.editedByUser)}
                     onClick={() => {
                       if (!window.confirm('Discard your edits and restore the original brief?')) return;
-                      setResult({ ...result, briefFields: initial.briefFields });
+                      setResult({ ...result, briefFields: baselineFields });
                       notify('Original draft restored');
                     }}
                   >
@@ -728,7 +823,7 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
                                 value: e.target.value,
                                 editedByUser:
                                   e.target.value !==
-                                  initial.briefFields.find((f) => f.id === x.id)?.value,
+                                  baselineFields.find((f) => f.id === x.id)?.value,
                               }
                             : x,
                         ),
@@ -811,6 +906,11 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
                   </div>
                 </div>
               </dialog>
+              {!!result.answeredQuestions?.length && (
+                <details className="answered"><summary>{result.answeredQuestions.length} answered by the client</summary>
+                  {result.answeredQuestions.map(q => <p key={q.id}>{q.question}</p>)}
+                </details>
+              )}
               {!questions.length && <p>No open questions. Add any follow-ups below.</p>}
               {questions.map((q, i) => (
                 <article className="edit-row" key={q.id}>
@@ -867,7 +967,7 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
           )}
 
           {tab === 'Client reply' && (
-            <ClientReplyPanel
+            <ClientReplyPanel draftReply={draftReply} setDraftReply={setDraftReply}
               result={result}
               onUpdate={updateResultWithReply}
               notify={notify}
@@ -880,14 +980,17 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
               comparison={scopeComparison}
               revisedDraft={revisedDraft}
               onChangeDraft={setRevisedDraft}
-              onCompared={setScopeComparison}
+              onCompared={item => {
+                if (item && !scopeComparison) setRevisions(prev => [item, ...prev]);
+              }}
+              revisions={revisions}
               copy={copy}
               notify={notify}
             />
           )}
 
           {tab === 'Sign-off' && (
-            <AcceptanceChecksPanel
+            <AcceptanceChecksPanel print={() => setHandover(true)}
               result={result}
               checks={acceptanceChecks}
               onChangeChecks={updateChecks}
@@ -991,7 +1094,7 @@ export function WorkspaceView({ initial, onBack, notify, tour }: Props) {
           )}
         </section>
       </div>
-      <ReportPrint result={result} includeEvidence={includeEvidence} />
+      {handover ? <HandoverPrint result={result} /> : <ReportPrint result={result} includeEvidence={includeEvidence} />}
     </main>
   );
 }
