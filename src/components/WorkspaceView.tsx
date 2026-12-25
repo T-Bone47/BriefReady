@@ -1,6 +1,8 @@
-import { getSampleReply, getSampleRevision } from '../data/specimens';
-import { compareScopes } from '../../server/src/scopeCompare';
+import { getSampleReply } from '../data/specimens';
+import { applyRevision, compareRevision } from '../../server/src/revisions';
+import { scopeRisks } from '../../server/src/scopeCompare';
 import { applyReplyEvidence, matchClientReply } from '../../server/src/replyReview';
+import { EvidenceTrail } from './EvidenceTrail';
 import { WorkflowRail } from './WorkflowRail';
 import { saveProject, type Snapshot } from './Projects';
 import { useEffect, useRef, useState } from 'react';
@@ -39,8 +41,8 @@ import { AcceptanceChecksPanel } from './AcceptanceChecksPanel';
 import { statusNames, statuses } from './IntakeView';
 import { PrintOptions, ReportPrint, HandoverPrint } from './ReportPrint';
 import { isOpen, readiness } from '../../server/src/audit';
-import { generateAcceptanceChecks, syncAcceptanceChecks } from '../../server/src/acceptance';
-import { formatExport, exclusions, taskDetail } from '../engine/export';
+import { generateAcceptanceChecks } from '../../server/src/acceptance';
+import { reportName, formatExport, exclusions, taskDetail } from '../engine/export';
 
 const tabIcons = [
   ScanText,
@@ -72,10 +74,10 @@ interface Props {
 }
 
 export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: Props) {
-  const [handover, setHandover] = useState(false);
+  const [handover, setHandover] = useState<'change' | 'handover' | null>(null);
   useEffect(() => {
     if (!handover) return;
-    const finish = () => setHandover(false);
+    const finish = () => setHandover(null);
     window.addEventListener('afterprint', finish);
     const frame = requestAnimationFrame(() => {
       try { window.print(); } finally { finish(); }
@@ -100,7 +102,26 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
   const [draftReply, setDraftReply] = useState(saved?.draftReply ?? '');
   const [revisedDraft, setRevisedDraft] = useState(saved?.revisedDraft ?? '');
   const [revisions, setRevisions] = useState<ScopeComparisonResult[]>(saved?.revisions ?? []);
-  const scopeComparison = revisions.find(r => r.revisedText === revisedDraft.trim()) ?? null;
+  const [selectedVersion, selectVersion] = useState(saved?.selectedVersion);
+  const scopeComparison = revisions.find(r => r.comparedAt === selectedVersion && r.revisedText === revisedDraft.trim()) ?? null;
+  function selectReview(diff: ScopeComparisonResult) {
+    setRevisedDraft(diff.revisedText);
+    selectVersion(diff.comparedAt);
+  }
+  function recordReview(diff: ScopeComparisonResult | null) {
+    if (!diff) return;
+    setRevisions(prev => prev.some(r => r.comparedAt === diff.comparedAt)
+      ? prev.map(r => r.comparedAt === diff.comparedAt ? diff : r) : [diff, ...prev]);
+    selectReview(diff);
+  }
+  function commitReview(diff: ScopeComparisonResult) {
+    try {
+      const next = applyRevision(result, diff);
+      setResultState(next);
+      recordReview({ ...diff, appliedAt: new Date().toISOString() });
+      notify(next === result ? 'Decisions recorded. Scope unchanged.' : 'Approved changes applied to brief and sign-off checks.');
+    } catch (error) { notify((error as Error).message); }
+  }
   const [projectId] = useState(() => saved?.id ?? crypto.randomUUID());
   const [autosave, setAutosave] = useState(!!saved);
   const [saveError, setSaveError] = useState(false);
@@ -110,8 +131,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
   }
 
   function updateResultWithReply(next: AnalysisResult) {
-    const syncedChecks = syncAcceptanceChecks(result.acceptanceChecks ?? [], next);
-    setResultState({ ...next, acceptanceChecks: syncedChecks });
+    setResultState(next);
   }
 
   function updateChecks(nextChecks: AcceptanceCheck[]) {
@@ -119,7 +139,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
   }
 
   const baselineFields = result.replyEvidence?.length
-    ? applyReplyEvidence(initial, result.replyEvidence).briefFields
+    ? applyReplyEvidence({ ...initial, choices: result.choices }, result.replyEvidence).briefFields
     : initial.briefFields;
 
   function leave() {
@@ -139,13 +159,13 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
   useEffect(() => {
     if (tour || !autosave) return;
     try {
-      saveProject({ id: projectId, initial, result, draftReply, revisedDraft, revisions, tab, updated: Date.now() });
+      saveProject({ id: projectId, initial, result, draftReply, revisedDraft, revisions, selectedVersion, tab, updated: Date.now() });
       setSaveError(false);
     } catch {
       setSaveError(true);
       setAutosave(false);
     }
-  }, [autosave, projectId, tour, initial, result, draftReply, revisedDraft, revisions, tab]);
+  }, [autosave, projectId, tour, initial, result, draftReply, revisedDraft, revisions, selectedVersion, tab]);
   const [active, setActive] = useState(() =>
     window.matchMedia('(max-width:900px)').matches
       ? ''
@@ -159,7 +179,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
   const { requirements, briefFields, questions, checklist } = result;
   const acceptanceChecks = result.acceptanceChecks ?? [];
   const acceptedReplyCount = (result.replyEvidence ?? []).reduce(
-    (sum, rec) => sum + rec.proposals.filter((p) => p.decision === 'accepted').length,
+    (sum, rec) => rec.revision ? sum : sum + rec.proposals.filter((p) => p.decision === 'accepted').length,
     0,
   );
   const diffChangeCount = scopeComparison
@@ -275,7 +295,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
   ];
 
   const guideStep = tab === 'Scope diff' ? 2 : tab === 'Sign-off' ? 3 : 1;
-  const matchedReply = result.replyEvidence?.[0];
+  const matchedReply = result.replyEvidence?.find(r => !r.revision);
   const hasDecision = acceptanceChecks.some(c => c.status !== 'pending');
   function advanceGuide() {
     if (guideStep === 1) {
@@ -293,10 +313,13 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
       } else goTo('Scope diff');
     } else if (guideStep === 2) {
       if (!scopeComparison) {
-        const revision = revisedDraft.trim() || getSampleRevision(result.originalRequest);
+        const revision = revisedDraft.trim() ||
+          'Build a website. Pages: Home, Services, About, and Contact. Include a booking form. No contact form. We will provide final copy and images. Launch date is 15 June 2027. Done when the booking form sends an email.';
         if (revision.length < 10 || revision.length > 3000) return notify('Use 10 to 3,000 characters for a revision.');
         setRevisedDraft(revision);
-        setRevisions(prev => [compareScopes(result, revision), ...prev]);
+        recordReview(compareRevision(result, revision, 'approved'));
+      } else if (!scopeComparison.appliedAt && scopeComparison.items.some(i => i.kind !== 'unchanged')) {
+        commitReview({ ...scopeComparison, items: scopeComparison.items.map(i => i.kind === 'unchanged' || i.decision ? i : { ...i, decision: 'approved' }) });
       } else goTo('Sign-off');
     } else if (!hasDecision && acceptanceChecks.length) {
       updateChecks(acceptanceChecks.map((check, i) => i === 0 ? { ...check, status: 'passed' } :
@@ -411,6 +434,10 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
           </span>
         </div>
       </section>
+      {result.conflicts?.some(c => !c.selected) && <div className="notice conflict-banner" role="alert">
+        Conflicting instructions need review before sign-off.
+        <button className="secondary" onClick={() => { goTo('Client reply'); requestAnimationFrame(() => document.querySelector('.decision-box')?.scrollIntoView({block:'center'})); }}>Resolve conflicts</button>
+      </div>}
       {saveError && <p role="alert" className="notice">Autosave failed. Export your work before leaving or free browser storage and retry.</p>}
       {guided && <div className="tour-guide" aria-live="polite">
         <div>
@@ -418,13 +445,13 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
           <p>{guideStep === 1
             ? (matchedReply ? 'Inspect each quote below. Accept or reject individual answers, or accept the remaining sample answers to update readiness.' : 'Match a sample client reply to the missing decisions in this five-word request.')
             : guideStep === 2
-              ? 'Compare the revision against the original request. Review the deadline, new work and source excerpts below.'
+              ? 'Compare the revision with accepted answers. Review the change cards below before applying the remaining sample changes.'
               : 'Record sample results or mark checks yourself. Choose Handover PDF below to review the issues before sign-off.'}</p>
         </div>
         <button className="primary" onClick={advanceGuide}>
           {guideStep === 1 ? tab !== 'Client reply' ? 'Return to replies' : !matchedReply ? 'Match sample reply'
             : matchedReply.proposals.some(p => p.decision === 'pending') ? 'Accept remaining' : 'Review revisions'
-            : guideStep === 2 ? scopeComparison ? 'Review sign-off' : 'Compare revision'
+            : guideStep === 2 ? scopeComparison ? (!scopeComparison.appliedAt && scopeComparison.items.some(i => i.kind !== 'unchanged') ? 'Approve remaining & apply' : 'Review sign-off') : 'Compare revision'
             : hasDecision || !acceptanceChecks.length ? 'Finish demo' : 'Try sample results'}
           <ArrowRight size={16}/>
         </button>
@@ -564,6 +591,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
           select={openEvidence}
         />
         <section key={tab} className="sheet output">
+          {(tab === 'Evidence' || tab === 'Sign-off') && <EvidenceTrail result={result} inspect={openEvidence} />}
           {tab === 'Evidence' && (
             <>
               <div className="filters">
@@ -980,9 +1008,10 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
               comparison={scopeComparison}
               revisedDraft={revisedDraft}
               onChangeDraft={setRevisedDraft}
-              onCompared={item => {
-                if (item && !scopeComparison) setRevisions(prev => [item, ...prev]);
-              }}
+              onCompared={recordReview}
+              onSelect={selectReview}
+              onPrint={() => setHandover('change')}
+              onApply={commitReview}
               revisions={revisions}
               copy={copy}
               notify={notify}
@@ -990,7 +1019,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
           )}
 
           {tab === 'Sign-off' && (
-            <AcceptanceChecksPanel print={() => setHandover(true)}
+            <AcceptanceChecksPanel print={() => setHandover('handover')}
               result={result}
               checks={acceptanceChecks}
               onChangeChecks={updateChecks}
@@ -1094,7 +1123,31 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
           )}
         </section>
       </div>
-      {handover ? <HandoverPrint result={result} /> : <ReportPrint result={result} includeEvidence={includeEvidence} />}
+      {handover === 'change' && scopeComparison ? <ChangePrint result={result} diff={scopeComparison} /> : handover ? <HandoverPrint result={result} /> : <ReportPrint result={result} includeEvidence={includeEvidence} />}
     </main>
   );
+}
+
+function ChangePrint({ result, diff }: { result: AnalysisResult; diff: ScopeComparisonResult }) {
+  return <section className="printout handover">
+    <div className="print-head"><b>BriefReady</b><span>Change request / {result.requestId} · {diff.comparedAt.slice(0,10)}</span></div>
+    <h1>{reportName(result)}</h1>
+    <div className="print-summary"><strong>{diff.addedCount + diff.removedCount + diff.changedCount}</strong>
+      <div><b>Changes against {diff.baseline === 'approved' ? 'approved scope' : 'the original request'}</b>
+        <p>{diff.addedCount} added · {diff.removedCount} removed · {diff.changedCount} changed</p>
+        <p>{diff.appliedAt ? 'Review recorded' : 'Draft for review'} · Decisions shown are internal.</p></div>
+    </div>
+    {scopeRisks(diff).length > 0 && <h2>Impact on delivery</h2>}
+    {scopeRisks(diff).map(r => <p key={r}>{r}</p>)}
+    {diff.items.filter(i => i.kind !== 'unchanged').map(i => <div key={i.id} className="handover-entry">
+      <b>{i.label} · {i.kind} · {i.decision ?? 'pending'}</b>
+      <p>Before · {i.beforeQuotes.map(q => q.quote).join(' / ') || 'Not stated'}</p>
+      <p>Proposed · {i.afterQuotes.map(q => q.quote).join(' / ') || 'Omitted from revision'}</p>
+    </div>)}
+    <div className="handover-entry"><h2>Client authorization</h2>
+      <p>Agreed fee and delivery date __________________________________</p>
+      <p>Decision and exceptions ______________________________________</p>
+      <p>Signed ______________________________ Date _________________</p>
+    </div>
+  </section>;
 }

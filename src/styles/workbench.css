@@ -3073,3 +3073,57 @@
   .handover-entry > b {color:#18392f;}
   .handover-entry p {margin:2pt 0;}
 }
+
+@media screen {
+  .decision-box, .evidence-trail {
+    background:var(--well);
+    border:1px solid var(--border);
+    border-radius:8px;
+    padding:16px;
+    font-size:14px;
+    line-height:1.55;
+    overflow-wrap:anywhere;
+  }
+  .decision-box {border-left:4px solid var(--amber);}
+  .decision-box > strong {font:600 18px var(--display);}
+  .decision-box p,.evidence-trail p {font-size:13px;margin:6px 0 12px;color:var(--muted);}
+  .decision-option,.trail-entry {
+    display:grid;
+    grid-template-columns:90px minmax(0,1fr) auto;
+    gap:12px;
+    align-items:center;
+    text-align:left;
+    margin-top:8px;
+    padding:12px;
+    width:100%;
+    background:var(--paper);
+    border:1px solid var(--border);
+    border-radius:6px;
+    white-space:normal;
+  }
+  .decision-option:hover {border-color:var(--accent);}
+  .decision-option[aria-pressed=true],.choice-bar button[aria-pressed=true] {
+    color:var(--on);background:var(--accent);border-color:var(--accent);
+  }
+  .decision-option small,.trail-entry small,.trail-entry span,.choice-bar b {
+    font:700 12px var(--mono);
+    text-transform:uppercase;
+  }
+  .choice-bar,.conflict-banner {display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+  .choice-bar b {margin-left:auto;color:var(--accent);}
+  .choice-bar button {min-height:40px;}
+  .evidence-trail {margin:0 0 16px;}
+  .evidence-trail summary {font-weight:700;color:var(--accent);cursor:pointer;}
+  .evidence-trail section + section {margin-top:16px;}
+  .trail-entry button {justify-content:start;text-align:left;white-space:normal;color:var(--accent);text-decoration:underline;}
+  .trail-entry s {color:var(--muted);}
+  .conflict-banner {justify-content:space-between;background:var(--amber-light);color:var(--amber);}
+  .r3-diff-card {overflow-wrap:anywhere;}
+}
+@media screen and (max-width:700px) {
+  .decision-option,.trail-entry {grid-template-columns:1fr auto;gap:6px;padding:10px;}
+  .decision-option b,.trail-entry button,.trail-entry s {grid-column:1/-1;grid-row:2;}
+  .choice-bar b {margin:0;}
+  .r3-actions > button {width:100%;}
+  .r3-panel .section-heading h2 {line-height:1.2;}
+}

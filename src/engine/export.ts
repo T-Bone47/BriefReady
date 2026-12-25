@@ -49,7 +49,7 @@ export function formatExport(result: AnalysisResult) {
       ' of ' +
       rows.length +
       ' kickoff decisions confirmed' +
-      (hasAcceptedReplies ? ' across original request and accepted client reply' : ' in the original request') +
+      (hasAcceptedReplies ? ' across the request and approved follow-ups' : ' in the original request') +
       '). ' +
       recommendation,
     '',
@@ -103,19 +103,24 @@ export function formatExport(result: AnalysisResult) {
     .filter((rec) => rec.proposals.some((p) => p.decision === 'accepted'))
     .map((rec, idx) =>
       [
-        `## Client reply evidence #${idx + 1}`,
+        rec.revision ? '## Revision history' : `## Client reply evidence #${idx + 1}`,
         '> ' + rec.replyText.replace(/\n/g, '\n> '),
         '',
         ...rec.proposals
-          .filter((p) => p.decision === 'accepted')
+          .filter((p) => p.decision === 'accepted' && result.requirements.some(r => r.id === 'reply-req-' + p.id && r.status === p.proposedStatus))
           .map((p) => `- **${p.linkedGap}** (${p.proposedStatus}) — “${p.proposedQuote}”`),
       ].join('\n'),
     );
 
   const packet = [
     brief,
+    result.conflicts?.some(c => !c.selected) ? 'Unresolved instructions remain. Confirm scope before sign-off.' : '',
     '## Original request\n> ' + result.originalRequest.replace(/\n/g, '\n> '),
     ...replyBlocks,
+    ...(result.replyEvidence ?? []).flatMap(rec => rec.revision
+      ? ['## Change decisions\n' + rec.revision.decisions.map(i => '- ' + i.decision + ' · ' + i.summary).join('\n')] : []),
+    result.retired?.length ? '## Retired evidence (outside active scope)\n' +
+      result.retired.map(r => '- ' + r.category + ' · ' + r.sourceQuote).join('\n') : '',
     evidence,
     questions ? '## Questions for the client\n' + questions : '',
     checklist,
@@ -150,6 +155,7 @@ export function formatScopeComparisonExport(
         '## Detected scope changes',
         ...changedItems.map((item) => {
           const lines = [
+            'Decision · ' + (item.decision ?? 'pending'),
             `### [${item.kind.toUpperCase()}] ${item.label}${item.isDeadlineChange ? ' (Deadline change)' : ''}`,
             item.summary,
           ];
@@ -175,7 +181,7 @@ export function formatScopeComparisonExport(
   sections.push(
     [
       '## Source versions',
-      '### Original request',
+      comparison.baseline === 'approved' ? '### Approved scope excerpts' : '### Original request',
       '> ' + comparison.originalText.replace(/\n/g, '\n> '),
       '',
       '### Revised request',
@@ -201,7 +207,7 @@ export function formatHandoverReport(
       '# Handover & sign-off report — ' + reportName(result),
       `Reference: ${result.requestId} · Generated ${new Date().toISOString().slice(0, 10)}`,
       `Sign-off progress: ${stats.passed} of ${stats.total} passed (${stats.percent}%) · ${stats.failed} failed · ${stats.pending} pending`,
-      stats.readyForSignOff
+      stats.readyForSignOff && !result.conflicts?.some(c => !c.selected)
         ? 'Status: Ready for client sign-off.'
         : 'Status: Outstanding items remain before final sign-off.',
     ].join('\n'),

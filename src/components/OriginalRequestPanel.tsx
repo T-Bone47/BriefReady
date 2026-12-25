@@ -121,14 +121,15 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
         rec.proposals.some((p) => p.decision === 'accepted'),
       ) && (
         <div className="reply-evidence-box">
-          <h3>Client reply evidence</h3>
+          <h3>Follow-up evidence</h3>
           {(result.replyEvidence ?? [])
             .filter((rec) => rec.proposals.some((p) => p.decision === 'accepted'))
-            .map((rec, idx) => (
+            .map((rec) => (
               <div key={rec.id} className="reply-evidence-text">
-                <small>Reply #{idx + 1} (accepted quotes highlighted)</small>
+                <small>{rec.revision ? 'Revision' : 'Reply'} · Active quotes highlighted</small>
                 <p>
-                  {replySegments(rec, true).map((seg, i) =>
+                  {replySegments({ ...rec, proposals: rec.proposals.filter(p =>
+                    result.requirements.some(r => r.id === 'reply-req-' + p.id)) }, true).map((seg, i) =>
                     typeof seg === 'string' ? (
                       seg
                     ) : (

@@ -90,6 +90,7 @@ export interface ClientReplyRecord {
   id: string;
   replyText: string;
   reviewedAt: string;
+  revision?: { removedIds: string[]; decisions: ScopeDiffItem[] };
   proposals: ReplyProposal[];
 }
 
@@ -107,6 +108,7 @@ export interface ScopeDiffItem {
   category: RequirementCategory;
   label: string;
   kind: ScopeChangeKind;
+  decision?: 'approved' | 'rejected';
   isDeadlineChange?: boolean;
   beforeQuotes: ScopeQuoteRef[];
   afterQuotes: ScopeQuoteRef[];
@@ -117,6 +119,9 @@ export interface ScopeDiffItem {
 
 export interface ScopeComparisonResult {
   comparedAt: string;
+  baseline?: 'approved' | 'original';
+  baselineKey?: string;
+  appliedAt?: string;
   originalText: string;
   revisedText: string;
   originalReadiness: number;
@@ -169,6 +174,10 @@ export interface AnalysisResult {
   quotePassRate: number;
   rejectedQuoteCount: number;
   replyEvidence?: ClientReplyRecord[];
+  originalEvidence?: RequirementItem[];
+  choices?: Record<string, string>;
+  conflicts?: { key: string; options: RequirementItem[]; selected?: string }[];
+  retired?: RequirementItem[];
   acceptanceChecks?: AcceptanceCheck[];
 }
 

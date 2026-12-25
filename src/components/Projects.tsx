@@ -9,6 +9,7 @@ export interface Snapshot {
   result: AnalysisResult;
   draftReply: string;
   revisedDraft: string;
+  selectedVersion?: string;
   revisions: ScopeComparisonResult[];
   tab: string;
 }

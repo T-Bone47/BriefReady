@@ -1,3 +1,5 @@
+import { reconcile, uniqueReplies } from './decisions.js';
+import { syncAcceptanceChecks } from './acceptance.js';
 import { categories, decisions, isOpen, labels, type Candidate } from './audit.js';
 import { classifyExclusions } from './exclusions.js';
 import { reviewContext } from './contextReview.js';
@@ -213,7 +215,9 @@ export function applyReplyEvidence(
   result: AnalysisResult,
   replyRecords: ClientReplyRecord[],
 ): AnalysisResult {
-  const baseRequirements: RequirementItem[] = result.requirements
+  replyRecords = uniqueReplies(replyRecords);
+  const originalEvidence = result.originalEvidence ?? result.requirements.filter(r => r.sourceOrigin !== 'reply');
+  const baseRequirements: RequirementItem[] = originalEvidence
     .filter((r) => r.sourceOrigin !== 'reply')
     .map((r) => {
       const { resolvedByReplyId: _removed, ...rest } = r;
@@ -247,10 +251,13 @@ export function applyReplyEvidence(
     }
   }
 
-  const updatedBase = baseRequirements.map((orig) => {
+  const { conflicts, retired, active } = reconcile(result, [...baseRequirements, ...acceptedItems], replyRecords);
+  const live = new Set(active.filter(r => r.status === 'confirmed').map(r => r.id));
+  const updatedBase = active.map((orig) => {
+    if (orig.sourceOrigin === 'reply' || conflicts.some(c => !c.selected && c.options.some(o => o.id === orig.id))) return orig;
     if (orig.status !== 'missing' && orig.status !== 'unclear') return orig;
     const acceptedForCat = (acceptedByCategory.get(orig.category) ?? []).filter(
-      (p) => p.proposedStatus === 'confirmed',
+      (p) => p.proposedStatus === 'confirmed' && live.has('reply-req-' + p.id),
     );
     if (!acceptedForCat.length) return orig;
 
@@ -275,7 +282,14 @@ export function applyReplyEvidence(
     };
   });
 
-  const mergedRequirements = [...updatedBase, ...acceptedItems];
+  const mergedRequirements = updatedBase;
+  for (const category of decisions) {
+    const members = mergedRequirements.filter(r => r.category === category);
+    if (members.some(r => r.status === 'confirmed' || isOpen(r))) continue;
+    const label = labels[categories.indexOf(category)];
+    mergedRequirements.push({ id: 'reopen-' + category, category, status: 'missing',
+      text: label + ' to be confirmed', reason: 'Previous scope changed. Confirm this decision again.' });
+  }
 
   const group = (category: RequirementCategory) =>
     mergedRequirements.filter((r) => r.category === category);
@@ -295,7 +309,7 @@ export function applyReplyEvidence(
           ? 'Excluded from scope'
           : 'Not specified');
 
-    if (field.editedByUser) {
+    if (field.editedByUser && field.sourceHint === (quotes.join(' · ') || undefined) && field.isUnresolved === isUnresolved) {
       return {
         ...field,
         isUnresolved,
@@ -320,6 +334,13 @@ export function applyReplyEvidence(
       group(category).some(item => item.resolvedByReplyId) && !group(category).some(isOpen);
     (resolved ? answeredQuestions : questions).push(q);
   }
+  for (const [i, field] of nextBriefFields.entries()) {
+    if (!field.isUnresolved || questions.some(q => q.linkedGap === field.label)) continue;
+    if (!retired.some(r => r.category === categories[i]) &&
+        !conflicts.some(c => c.options[0].category === categories[i])) continue;
+    questions.push({ id: 'reopen-q-' + i, priority: 'high', linkedGap: field.label, selected: true,
+      question: 'Could you confirm the updated ' + field.label.toLowerCase() + ' for this version?' });
+  }
   questions.sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high'));
 
   const nextChecklist = result.checklist.map((item) => {
@@ -329,6 +350,7 @@ export function applyReplyEvidence(
     const blocked = field.isUnresolved;
     return {
       ...item,
+      checked: item.note === field.value && (item.status === 'blocked') === blocked && item.checked,
       status: blocked ? ('blocked' as const) : ('ready' as const),
       label:
         catIdx !== -1 && (item.label.startsWith('Clarify ') || item.label.startsWith('Review '))
@@ -353,8 +375,9 @@ export function applyReplyEvidence(
     }
   }
 
-  return {
+  const next: AnalysisResult = {
     ...result,
+    conflicts, retired, originalEvidence,
     requirements: mergedRequirements,
     briefFields: nextBriefFields,
     checklist: nextChecklist,
@@ -362,4 +385,6 @@ export function applyReplyEvidence(
     answeredQuestions,
     replyEvidence: replyRecords,
   };
+  next.acceptanceChecks = syncAcceptanceChecks(result.acceptanceChecks ?? [], next);
+  return next;
 }

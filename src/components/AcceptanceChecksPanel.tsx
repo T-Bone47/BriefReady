@@ -39,7 +39,10 @@ export function AcceptanceChecksPanel({
 
   function updateCheck(id: string, patch: Partial<AcceptanceCheck>) {
     onChangeChecks(
-      checks.map((c) => (c.id === id ? { ...c, ...patch, editedByUser: true } : c)),
+      checks.map((c) => (c.id === id ? {
+        ...c, ...patch, editedByUser: true,
+        status: patch.deliverable !== undefined || patch.expectedResult !== undefined ? 'pending' : patch.status ?? c.status,
+      } : c)),
     );
   }
 
@@ -147,7 +150,7 @@ export function AcceptanceChecksPanel({
         <p className="r3-hint">
           {stats.total === 0
             ? 'No confirmed deliverables yet. Confirm requirements via Client reply or add a custom sign-off check below.'
-            : stats.readyForSignOff
+            : stats.readyForSignOff && !result.conflicts?.some(c => !c.selected)
               ? 'All sign-off checks have passed. Ready to export the final handover report.'
               : `${stats.failed} failed and ${stats.pending} pending checks remain before final sign-off.`}
         </p>
@@ -192,6 +195,7 @@ export function AcceptanceChecksPanel({
                   type="button"
                   aria-pressed={check.status === 'passed'}
                   className="r3-status-btn passed"
+                  disabled={!check.deliverable.trim() || !check.expectedResult.trim()}
                   onClick={() => updateCheck(check.id, { status: 'passed' })}
                 >
                   <CheckCircle2 size={14} />

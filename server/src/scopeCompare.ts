@@ -1,3 +1,4 @@
+import { featureNames } from './exclusions.js';
 import { categories, labels, readiness } from './audit.js';
 import { runDeterministicServerAudit } from './deterministicFallback.js';
 import type {
@@ -64,6 +65,7 @@ export function compareScopes(
   revisedText: string,
   revisedAuditOverride?: AnalysisResult,
 ): ScopeComparisonResult {
+  if (originalResult.originalEvidence) originalResult = { ...originalResult, requirements: originalResult.originalEvidence };
   const cleanedRevision = revisedText.trim();
   const revisedAudit = revisedAuditOverride ?? runDeterministicServerAudit(cleanedRevision);
 
@@ -143,6 +145,7 @@ export function compareScopes(
 
         if (!b && a) {
           const isNewlyExcluded = a.status === 'excluded';
+          if (isNewlyExcluded && (key.match(featureNames) ?? []).some(name => beforeMap.has(name) && !afterMap.has(name))) continue;
           items.push({
             id: `diff-${idx}-${rowNum}`,
             category,
@@ -158,7 +161,7 @@ export function compareScopes(
         } else if (b && !a) {
           // Check if the item was moved into an explicit exclusion phrase in the revision
           const matchedExclusion = afterExcluded.find((ex) =>
-            normalizeQuote(ex.quote).includes(key),
+            (normalizeQuote(ex.quote).match(featureNames) ?? []).some(name => name === key),
           );
           items.push({
             id: `diff-${idx}-${rowNum}`,
@@ -270,12 +273,24 @@ export function compareScopes(
 /** Explain review triggers from verified changes, without estimating cost or effort. */
 export function scopeRisks(diff: ScopeComparisonResult): string[] {
   const risks: string[] = [];
+  const timeline = diff.items.find(i => i.isDeadlineChange);
+  const parse = (text?: string) => {
+    const raw = text?.match(/\b(?:\d{4}-\d\d-\d\d|\d{1,2} [a-z]+ \d{4}|[a-z]+ \d{1,2},? \d{4})\b/i);
+    return raw ? Date.parse(raw[0]) : NaN;
+  };
+  if (timeline && timeline.beforeQuotes.length === 1 && timeline.afterQuotes.length === 1) {
+    const days = Math.round((parse(timeline.beforeQuotes[0].quote) - parse(timeline.afterQuotes[0].quote)) / 86400000);
+    if (days > 0) risks.push('Launch moves ' + days + ' day' + (days === 1 ? '' : 's') + ' earlier. Recheck capacity and testing time.');
+  }
   const changes = diff.items.filter(i => i.kind !== 'unchanged');
   const extra = changes.flatMap(i => {
     if (!['Deliverable', 'Technical Constraint', 'Features & Logic', 'Pages & Scope'].includes(i.category)) return [];
     return i.afterQuotes.filter(a => a.status === 'confirmed' &&
       !i.beforeQuotes.some(b => b.status === 'confirmed' && normalizeQuote(b.quote) === normalizeQuote(a.quote)));
   });
+  if (extra.length && risks.some(r => r.startsWith('Launch moves'))) {
+    risks.push('Additional work and a shorter schedule overlap. Agree on a trade-off before committing.');
+  }
   if (extra.length) {
     risks.push('Recheck effort for ' + extra.map(q => '“' + q.quote + '”').join(', ') +
       '. Confirm any price adjustment before accepting the revision.');

@@ -5,6 +5,7 @@ import { createApp } from '../src/app.js';
 import { readiness } from '../src/audit.js';
 import { runDeterministicServerAudit as audit } from '../src/deterministicFallback.js';
 import { applyReplyEvidence, matchClientReply } from '../src/replyReview.js';
+import { applyRevision, compareRevision, canApply } from '../src/revisions.js';
 import { compareScopes, scopeRisks } from '../src/scopeCompare.js';
 import {
   acceptanceSummary,
@@ -225,4 +226,62 @@ test('a reference domain remains intact without creating an app deliverable', ()
   const reply = matchClientReply(base, 'Visual references: like linear.app and stripe.com.');
   assert.ok(reply.proposals.some(p => p.proposedQuote.includes('linear.app and stripe.com')));
   assert.ok(!reply.proposals.some(p => p.category === 'Deliverable'));
+});
+
+function acceptReply(base: ReturnType<typeof audit>, text: string, id: string) {
+  const reply = matchClientReply(base, text, id);
+  reply.proposals.forEach(p => p.decision = 'accepted');
+  return applyReplyEvidence(base, [reply, ...base.replyEvidence ?? []]);
+}
+
+test('a repeated reply does not multiply evidence and a changed date requires a decision', () => {
+  const first = acceptReply(audit('Build a modern website quickly.'),
+    'Pages: Home, Services, and Contact. Include a contact form. We will provide final copy and images. Launch date is 20 June 2027. Done when the contact form sends an email.', 'one');
+  const correction = 'Launch date is 27 June 2027. No contact form.';
+  const next = acceptReply(first, correction, 'two');
+  assert.ok(readiness(next).percent < 100);
+  assert.equal(acceptReply(next, correction, 'three').replyEvidence?.length, 2);
+  assert.ok(!generateAcceptanceChecks(next).some(x => /contact form|June/.test(x.sourceQuote!)));
+});
+
+test('one explicit removal produces one change with two excerpts', () => {
+  const diff = compareScopes(audit('Build a website with a contact form by 20 June 2027.'),
+    'Build a website by 20 June 2027. No contact form.');
+  assert.equal(diff.removedCount, 1);
+  const item = diff.items.find(x => x.kind === 'removed')!;
+  assert.ok(item.beforeExcerpt && item.afterExcerpt);
+});
+
+test('choose one date and withdraw a feature, restore both when undoing a reply', () => {
+  const base = audit('Build a website with a contact form by 20 June 2027. Done when the contact form sends an email.');
+  const conflict = acceptReply(base, 'Launch date is 27 June 2027. No contact form.', 'followup');
+  assert.equal(conflict.conflicts!.length, 2);
+  const choices = Object.fromEntries(conflict.conflicts!.map(c => [c.key, c.options.find(o => o.sourceReplyId)!.id]));
+  const next = applyReplyEvidence({ ...conflict, choices }, conflict.replyEvidence!);
+  assert.match(next.briefFields[5].value, /27 June/);
+  assert.doesNotMatch(next.briefFields[5].value, /20 June/);
+  assert.ok(next.questions.some(q => q.linkedGap === 'Definition of done'));
+  assert.ok(!next.acceptanceChecks?.some(c => /contact form/.test(c.sourceQuote!)));
+  const undo = applyReplyEvidence(next, []);
+  assert.match(undo.briefFields[5].value, /20 June/);
+  assert.match(undo.briefFields[2].value, /contact form/);
+});
+
+test('partial approval updates only chosen evidence and blocks stale replay', () => {
+  const base = audit('Build a website with a contact form by 20 June 2027.');
+  const text = 'Build a website with a booking form by 15 June 2027. No contact form.';
+  const diff = compareRevision(base, text, 'approved');
+  assert.throws(() => applyRevision(base, diff));
+  assert.match(scopeRisks(diff).join(' '), /5 days earlier/);
+  diff.items.forEach(i => i.decision = 'rejected');
+  assert.equal(applyRevision(base, diff), base);
+  diff.items.filter(i => i.category === 'Features & Logic').forEach(i => i.decision = 'approved');
+  const next = applyRevision(base, diff);
+  assert.equal(canApply(next, diff), false);
+  assert.match(next.briefFields[5].value, /20 June/);
+  assert.match(next.briefFields[2].value, /booking form/);
+  assert.doesNotMatch(next.briefFields[2].value, /contact form/);
+  assert.ok(next.acceptanceChecks?.some(c => c.sourceQuote === 'booking form'));
+  assert.equal(compareRevision(next, text, 'approved').items.filter(i => i.kind !== 'unchanged').length, 1);
+  assert.equal(compareRevision(next, text, 'original').removedCount, 1);
 });

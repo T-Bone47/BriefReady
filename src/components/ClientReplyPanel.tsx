@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { AnalysisResult, ClientReplyRecord, ReplyProposalDecision } from '../types/brief';
 import { applyReplyEvidence, matchClientReply } from '../../server/src/replyReview';
+import { replyKey } from '../../server/src/decisions';
 import { readiness } from '../../server/src/audit';
 import { getSampleReply } from '../data/specimens';
 import { replySegments } from '../engine/segments';
@@ -27,7 +28,7 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
   const records = result.replyEvidence ?? [];
   const beforeCoverage = readiness({
     ...result,
-    requirements: result.requirements
+    requirements: (result.originalEvidence ?? result.requirements)
       .filter((r) => r.sourceOrigin !== 'reply')
       .map(({ resolvedByReplyId: _r, ...rest }) => rest),
   });
@@ -44,6 +45,12 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
       return;
     }
     setReplyError('');
+    const duplicate = records.find(r => !r.revision && replyKey(r.replyText) === replyKey(trimmed));
+    if (duplicate) {
+      setReplyError('This reply is already in your review. Check the existing decisions below.');
+      notify('Duplicate reply skipped');
+      return;
+    }
     const record = matchClientReply(result, trimmed);
     const nextRecords = [record, ...records];
     onUpdate(applyReplyEvidence(result, nextRecords));
@@ -125,6 +132,21 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
         </button>
       </div>
 
+      {result.conflicts?.map(conflict => <section className="decision-box" key={conflict.key}>
+        <strong>{conflict.selected ? 'Decision recorded' : 'Conflicting instructions'} · {conflict.options[0].category}</strong>
+        <p>Choose the instruction that applies. The other evidence stays in the history.</p>
+        {conflict.options.map(option => <button className="decision-option" key={option.id}
+          aria-pressed={option.id === conflict.selected} onClick={() => {
+            const choices = { ...result.choices };
+            if (conflict.selected === option.id) delete choices[conflict.key];
+            else choices[conflict.key] = option.id;
+            onUpdate(applyReplyEvidence({ ...result, choices }, records));
+          }}>
+          <small>{option.sourceReplyId ? 'Follow-up ' + (records.length - records.findIndex(r => r.id === option.sourceReplyId)) : 'Original request'}</small>
+          <b>“{option.sourceQuote}”</b>
+          <span>{conflict.selected === option.id ? 'Selected · Undo' : 'Use this'}</span>
+        </button>)}
+      </section>)}
       {currentCoverage.percent !== beforeCoverage.percent && (
         <div className="r3-delta-banner" role="status">
           <CheckCircle2 size={18} />
@@ -184,6 +206,11 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
       ) : (
         <div className="r3-stack">
           {records.map((rec: ClientReplyRecord, rIdx: number) => {
+            if (rec.revision) return <details className="answered" key={rec.id}>
+              <summary>Revision applied · Follow-up {records.length - rIdx}</summary>
+              <p>{rec.replyText}</p>
+              {rec.revision.decisions.map(i => <p key={i.id}><b>{i.decision}</b> · {i.summary}</p>)}
+            </details>;
             const acceptedCount = rec.proposals.filter((p) => p.decision === 'accepted').length;
             const pendingCount = rec.proposals.filter((p) => p.decision === 'pending').length;
             const segs = replySegments(rec, false);
@@ -277,7 +304,9 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
                         <div className="row r3-proposal-actions">
                           <span className={'r3-decision-pill ' + p.decision}>
                             {p.decision === 'accepted'
-                              ? 'Accepted into brief'
+                              ? result.retired?.some(r => r.id === 'reply-req-' + p.id) ? 'Superseded'
+                                : result.conflicts?.some(c => !c.selected && c.options.some(o => o.id === 'reply-req-' + p.id))
+                                  ? 'Needs a decision' : 'Accepted into brief'
                               : p.decision === 'rejected'
                                 ? 'Rejected'
                                 : 'Awaiting review'}

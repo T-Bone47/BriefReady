@@ -103,7 +103,7 @@ export function syncAcceptanceChecks(
     const key = candidate.category + '::' + (candidate.sourceQuote ?? '').trim().toLowerCase();
     const prev = byQuote.get(key);
     if (prev) {
-      merged.push(prev);
+      merged.push({ ...prev, id: candidate.id, sourceOrigin: candidate.sourceOrigin });
       usedIds.add(prev.id);
     } else {
       merged.push(candidate);
@@ -113,7 +113,7 @@ export function syncAcceptanceChecks(
 
   // Keep custom checks or user-edited checks that were added manually
   for (const check of existing) {
-    if (!usedIds.has(check.id) && (!check.sourceQuote || (check.editedByUser && check.sourceOrigin !== 'reply'))) {
+    if (!usedIds.has(check.id) && !check.sourceQuote) {
       merged.push(check);
     }
   }

@@ -23,6 +23,12 @@ Select **modern** to highlight the original wording. Edit a field in **Project b
 
 ## Round 3 improvements
 
+[Run the end-to-end review and view the architecture diagram](docs/final-review.md)
+
+When accepted replies disagree about a deadline or a supported feature, **Resolve conflicts** shows the competing quotes. Choose which applies or undo the choice. **Trace requirements to sign-off** connects current and retired evidence with the active checks.
+
+In **Scope diff**, compare a complete revision against the original request or approved evidence. After replies change the scope, use the approved baseline for decisions. Approve or reject individual changes and apply the reviewed set. The change request PDF records the proposal and internal decisions. Client authorization is a separate step.
+
 Select **Round 3 walkthrough** to match a reply, accept answers, compare a revised request and try sample sign-off results. This separate three-step tour runs locally and leaves your input intact.
 
 1. **Client reply review (`Client reply` tab).** Paste a client’s follow-up message and match exact Quote-Guard-verified quotes to open questions. Accept or reject each proposed answer individually. Accepted answers update the editable brief, recalculate the kickoff readiness score, sync new deliverables into Sign-off checks, and keep both the original request and client reply visible as evidence.

@@ -186,12 +186,12 @@ export function ReportPrint({ result, includeEvidence }: Props) {
             rec.proposals.some((p) => p.decision === 'accepted'),
           ) && (
             <>
-              <h2>Accepted client replies</h2>
+              <h2>Follow-up history · includes earlier instructions</h2>
               {(result.replyEvidence ?? [])
                 .filter((rec) => rec.proposals.some((p) => p.decision === 'accepted'))
                 .map((rec, i) => (
                   <p key={rec.id}>
-                    <b>Reply #{i + 1}:</b> {rec.replyText}
+                    <b>{rec.revision ? 'Revision' : 'Reply'} #{i + 1}</b> {rec.replyText}
                   </p>
                 ))}
             </>
@@ -223,7 +223,7 @@ export function HandoverPrint({ result }: { result: AnalysisResult }) {
     <h1>{reportName(result)}</h1>
     <div className="print-summary">
       <strong>{stats.percent}%</strong>
-      <div><b>{stats.readyForSignOff ? 'Ready for client sign-off' : 'Handover review · open items remain'}</b>
+      <div><b>{stats.readyForSignOff && !result.conflicts?.some(c => !c.selected) ? 'Ready for client sign-off' : 'Handover review · open items remain'}</b>
         <p>{stats.passed} passed · {stats.failed} failed · {stats.pending} pending</p>
       </div>
     </div>
@@ -239,6 +239,7 @@ export function HandoverPrint({ result }: { result: AnalysisResult }) {
         </div>)}
       </div>;
     })}
+    {result.conflicts?.some(c => !c.selected) && <p>Resolve conflicting instructions before sign-off.</p>}
     {outside.length > 0 && <><h2>Outside the agreed scope</h2>
       {outside.map(r => <p key={r.id}>“{r.sourceQuote}”</p>)}</>}
     <div className="handover-entry">

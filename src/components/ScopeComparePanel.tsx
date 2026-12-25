@@ -7,12 +7,16 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { AnalysisResult, ScopeChangeKind, ScopeComparisonResult } from '../types/brief';
-import { compareScopes, scopeRisks } from '../../server/src/scopeCompare';
+import { affectedChecks, canApply, compareRevision } from '../../server/src/revisions';
+import { scopeRisks } from '../../server/src/scopeCompare';
 import { formatScopeComparisonExport } from '../engine/export';
 import { getSampleRevision } from '../data/specimens';
 
 interface Props {
   result: AnalysisResult;
+  onApply: (diff: ScopeComparisonResult) => void;
+  onPrint: () => void;
+  onSelect: (diff: ScopeComparisonResult) => void;
   revisions: ScopeComparisonResult[];
   comparison: ScopeComparisonResult | null;
   revisedDraft: string;
@@ -23,7 +27,7 @@ interface Props {
 }
 
 export function ScopeComparePanel({
-  result,
+  result, onApply, onPrint, onSelect,
   comparison,
   revisions,
   revisedDraft,
@@ -32,6 +36,14 @@ export function ScopeComparePanel({
   copy,
   notify,
 }: Props) {
+  const changes = comparison?.items.filter(i => i.kind !== 'unchanged') ?? [];
+  const pending = changes.filter(i => !i.decision).length;
+  const approved = changes.filter(i => i.decision === 'approved').length;
+  const editable = comparison && canApply(result, comparison);
+  function decide(id: string, decision: 'approved' | 'rejected') {
+    if (comparison && editable) onCompared({ ...comparison, items: comparison.items.map(i => i.id === id ?
+      { ...i, decision: i.decision === decision ? undefined : decision } : i) });
+  }
   const risks = comparison ? scopeRisks(comparison) : [];
   function editRevision(text: string) {
     setError('');
@@ -41,7 +53,7 @@ export function ScopeComparePanel({
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<'all' | 'deadline' | ScopeChangeKind>('all');
 
-  function runComparison() {
+  function runComparison(baseline: 'approved' | 'original') {
     const trimmed = revisedDraft.trim();
     if (trimmed.length < 10) {
       setError('Enter at least 10 characters for the revised request, or load a sample revision.');
@@ -52,7 +64,14 @@ export function ScopeComparePanel({
       return;
     }
     setError('');
-    const diff = compareScopes(result, trimmed);
+    const diff = compareRevision(result, trimmed, baseline);
+    const previous = revisions.find(r => r.revisedText === trimmed && r.baseline === baseline && r.baselineKey === diff.baselineKey && !r.appliedAt);
+    if (previous) {
+      onSelect(previous);
+      setFilter('all');
+      notify('Existing comparison reopened');
+      return;
+    }
     onCompared(diff);
     setFilter('all');
     notify(
@@ -102,16 +121,16 @@ export function ScopeComparePanel({
 
       <div className="version-track">
         <b>Scope timeline</b>
-        <p>Each comparison uses the original request. Client replies only update the working brief.</p>
+        <p>Compare a full revision with the original request or the latest approved scope. Missing items count as proposed removals.</p>
         <ol>
           <li><details><summary>Original request</summary><p>{result.originalRequest}</p></details></li>
           {[...revisions].reverse().map((item, index) => (
             <li key={item.comparedAt}>
               <button aria-pressed={comparison === item} onClick={() => {
                 if (revisedDraft.trim() && !comparison && !confirm('Replace the unreviewed revision text?')) return;
-                editRevision(item.revisedText);
+                setFilter('all'); setError(''); onSelect(item);
               }}>
-                <strong>Revision {index + 1}</strong>
+                <strong>Review {index + 1} · {item.baseline === 'approved' ? 'Approved baseline' : 'Original'}{item.appliedAt && ' · Recorded'}</strong>
                 <span>{item.addedCount} added · {item.changedCount} changed · {item.removedCount} removed</span>
                 <small>{item.revisedText.slice(0, 86)}{item.revisedText.length > 86 && '…'}</small>
               </button>
@@ -149,10 +168,13 @@ export function ScopeComparePanel({
             type="button"
             className="primary"
             disabled={!revisedDraft.trim()}
-            onClick={runComparison}
+            onClick={() => runComparison('original')}
           >
             <GitCompare size={15} />
             Compare with original
+          </button>
+          <button className="primary" disabled={!revisedDraft.trim()} onClick={() => runComparison('approved')}>
+            Compare with approved scope
           </button>
         </div>
       </div>
@@ -178,6 +200,7 @@ export function ScopeComparePanel({
                 <Copy size={15} />
                 Copy summary
               </button>
+              <button className="secondary" onClick={onPrint}>Change request PDF</button>
               <button type="button" className="secondary" onClick={downloadDiff}>
                 <Download size={15} />
                 Export .md
@@ -190,6 +213,17 @@ export function ScopeComparePanel({
             {risks.length ? <ul>{risks.map(risk => <li key={risk}>{risk}</li>)}</ul> :
               <p>No automatic risk flags. Check the wording before agreeing to the revision.</p>}
           </div>
+          {changes.length > 0 && <section className="decision-box">
+            <strong>Revision decisions · {comparison.baseline === 'approved' ? 'Approved scope' : 'Original request'}</strong>
+            <p aria-live="polite">{approved} approved · {changes.length - pending - approved} rejected · {pending} pending</p>
+            {comparison.appliedAt ? <p>Recorded on {new Date(comparison.appliedAt).toLocaleString()}. Compare again for another change.</p> :
+              editable ? <>
+                <p>Review each change below. Only approved changes will update your brief and checks.</p>
+                <button className="primary" disabled={pending > 0} onClick={() => onApply(comparison)}>
+                  {approved ? 'Apply approved changes' : 'Record decisions'}
+                </button>
+              </> : <p>Read-only snapshot. Resolve any conflicting replies and compare with approved scope to make decisions.</p>}
+          </section>}
           {comparison.deadlineChanged && (
             <div className="r3-deadline-alert" role="alert">
               <AlertTriangle size={18} />
@@ -260,9 +294,19 @@ export function ScopeComparePanel({
                     </span>
                   </div>
                   <p className="r3-reason">{item.summary}</p>
+                  {item.kind !== 'unchanged' && <>
+                    {editable && affectedChecks(result, item).length > 0 && <p className="r3-hint">Recheck · {affectedChecks(result, item).join(' · ')}</p>}
+                    <div className="choice-bar">
+                      {editable && <>
+                        <button className="secondary" aria-pressed={item.decision === 'approved'} onClick={() => decide(item.id, 'approved')}>Approve</button>
+                        <button className="secondary" aria-pressed={item.decision === 'rejected'} onClick={() => decide(item.id, 'rejected')}>Reject</button>
+                      </>}
+                      <b>{item.decision ?? 'pending'}</b>
+                    </div>
+                  </>}
                   <div className="r3-excerpt-grid">
                     <div className="r3-excerpt-box">
-                      <small>Original version</small>
+                      <small>{comparison.baseline === 'approved' ? 'Approved scope' : 'Original version'}</small>
                       {item.beforeQuotes.length ? (
                         <>
                           <div className="r3-quote-pills">
@@ -273,7 +317,7 @@ export function ScopeComparePanel({
                           {item.beforeExcerpt && <blockquote>{item.beforeExcerpt}</blockquote>}
                         </>
                       ) : (
-                        <p className="r3-none">Not present in original request</p>
+                        <p className="r3-none">Absent from baseline</p>
                       )}
                     </div>
                     <div className="r3-excerpt-box">
