@@ -47,7 +47,23 @@ Open **Review checks** for the five readiness decisions, quote coverage, dispute
 
 Live audits combine provider suggestions with local matches before verifying evidence. Reply matching runs locally by default. **Also check with** sends the current reply to the selected provider through the server. Earlier conversation history stays in the browser. Provider failure falls back to local rules. Always review the proposed answers.
 
-See [the 100-case local benchmark](docs/benchmark.md) for the test inputs, metrics and limitations.
+### Test a change request
+
+Start with “Build an e-commerce website with Razorpay and login. Budget ₹50,000. Launch by 15 January 2027.”
+
+Paste this follow-up in **Client reply** and match the quotes.
+
+> Replace Razorpay with Stripe, remove login, add an admin dashboard and bring the deadline forward by five days. Same budget.
+
+1. Check the proposed swap and calculated launch date of 10 January 2027. Accept the changes and choose the login exclusion when prompted.
+2. Review the additional dashboard work against the unchanged budget and earlier launch. The app flags the trade-off and leaves pricing decisions to you.
+3. Try “Remove it for now.” Confirm the target with the client and select a feature before accepting. Undo the answer to restore it.
+4. Try “Budget is now ₹30,000.” Choose the agreed amount. Explicit terms such as “40% upfront and 60% on delivery” appear separately under Payment schedule.
+5. Check unmatched wording before handover. An unresolved instruction keeps the report in draft. Acknowledging the warning records your review without adding evidence.
+
+Relative dates require a single, complete confirmed date and an explicit direction and number of calendar days or weeks. Calculations are labeled separately from client quotes. Check business days, implied references, unfamiliar currencies and indirect requests manually. Scope risk indicators are prompts for review and cannot estimate the cost of an addition.
+
+See [the 150-case local benchmark](docs/benchmark.md) for the test inputs, metrics and limitations.
 
 ## How the review works
 
@@ -55,6 +71,12 @@ See [the 100-case local benchmark](docs/benchmark.md) for the test inputs, metri
 - **Exclusions.** Try **Bakery catalog** to see why “No checkout or online payments” keeps both features out of scope. Other examples cover competing dates, changes of mind and unclear ownership.
 - **Readiness.** Each of the five kickoff decisions contributes 20% when the request or accepted replies fully support it. Partial or conflicting answers earn no credit. Edits and checklist progress leave the evidence score unchanged.
 - **Exports.** **Print / PDF** lets you add a title and optionally include the request and matched quotes. It omits reviewer notes. **Copy report** and **Markdown** include the original text and notes. Review them before sharing.
+
+### Transfer a project
+
+Use **Export project** in the report, then **Projects → Import project** on another browser. A versioned JSON file preserves the request, replies, current drafts, decisions, edits, comparison versions, checks and private notes. Each import opens a new copy with autosave off. Files are limited to 5 MB.
+
+The file is unencrypted. It excludes provider settings and keys and checks for common credential patterns, but any pasted information can be sensitive. Inspect the text before sharing. Import only trusted files. Validation checks structure and evidence spans and does not authenticate the author.
 
 ### Resume a review
 
@@ -68,6 +90,7 @@ Use Node.js 22.12 or later and npm. From the repository root, run
 
 ```sh
 npm ci
+npm --prefix server ci
 npm run dev
 ```
 
@@ -75,7 +98,7 @@ Open [localhost:5173](http://localhost:5173). Local analysis works without a bac
 
 ### Enable Gemini
 
-1. In a second terminal at the repository root, run `npm --prefix server ci`.
+1. Open a second terminal at the repository root. Both dependency sets should already be installed.
 2. If `server/.env` does not exist, copy `server/.env.example` to `server/.env`.
 3. Create a key in [Google AI Studio](https://aistudio.google.com/apikey) and set `GEMINI_API_KEY` in `server/.env`. Keep secrets out of Git and all `VITE_*` variables.
 4. Run `npm run server:dev`. Restart the server after changing its environment file.

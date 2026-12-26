@@ -276,7 +276,8 @@ export function scopeRisks(diff: ScopeComparisonResult): string[] {
   const timeline = diff.items.find(i => i.isDeadlineChange);
   const parse = (text?: string) => {
     const raw = text?.match(/\b(?:\d{4}-\d\d-\d\d|\d{1,2} [a-z]+ \d{4}|[a-z]+ \d{1,2},? \d{4})\b/i);
-    return raw ? Date.parse(raw[0]) : NaN;
+    if (!raw) return NaN;
+    return Date.parse(raw[0].includes('-') ? raw[0] + 'T00:00:00Z' : raw[0] + ' UTC');
   };
   if (timeline && timeline.beforeQuotes.length === 1 && timeline.afterQuotes.length === 1) {
     const days = Math.round((parse(timeline.beforeQuotes[0].quote) - parse(timeline.afterQuotes[0].quote)) / 86400000);
@@ -296,6 +297,10 @@ export function scopeRisks(diff: ScopeComparisonResult): string[] {
       '. Confirm any price adjustment before accepting the revision.');
     if (!diff.deadlineChanged) risks.push('No timeline adjustment detected. Check capacity for the revised work.');
   }
+  const commercial = changes.some(i => ['Budget','Payment schedule'].includes(i.category));
+  if (commercial) risks.push('Pricing or payment terms changed. Confirm currency, totals and milestones.');
+  else if (extra.length && diff.items.some(i => i.category === 'Budget'))
+    risks.push('More work with the same budget. Agree on a trade-off before committing.');
   if (diff.deadlineChanged) {
     const timing = changes.find(i => i.isDeadlineChange);
     const dates = timing?.afterQuotes.map(q => q.quote).join(', ');

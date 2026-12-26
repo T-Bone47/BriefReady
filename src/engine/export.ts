@@ -109,6 +109,10 @@ export function formatExport(result: AnalysisResult) {
         rec.revision ? '## Revision history' : `## Client reply evidence #${idx + 1}`,
         '> ' + rec.replyText.replace(/\n/g, '\n> '),
         '',
+        ...rec.proposals.filter(p => p.change && p.decision === 'accepted' && !result.staleChanges?.includes(p.id))
+          .map(p => '- Reviewed change · ' + p.change!.previous + ' → ' +
+            (p.change!.kind === 'reference' ? 'removed by reviewer' : p.change!.calculatedDate ?? p.proposedQuote)),
+        ...(rec.impact ?? []).map(line => '- Scope review · ' + line),
         ...rec.proposals
           .filter((p) => p.decision === 'accepted' && result.requirements.some(r => r.id === 'reply-req-' + p.id && r.status === p.proposedStatus))
           .map((p) => `- **${p.linkedGap}** (${p.proposedStatus}) — “${p.proposedQuote}”`),
@@ -117,6 +121,8 @@ export function formatExport(result: AnalysisResult) {
 
   const packet = [
     brief,
+    ...(result.replyEvidence ?? []).filter(r => !r.reviewedUnmatched && r.unmatched?.length)
+      .map(r => '## Unmatched wording for review\n' + r.unmatched!.join('\n')),
     result.conflicts?.some(c => !c.selected) ? 'Unresolved instructions remain. Confirm scope before sign-off.' : '',
     '## Original request\n> ' + result.originalRequest.replace(/\n/g, '\n> '),
     ...replyBlocks,

@@ -1,3 +1,4 @@
+import { planChanges } from './changes.js';
 import { dependencies, features, rankQuestions } from './intelligence.js';
 import { mergeCandidates } from './hybrid.js';
 import { reconcile, uniqueReplies } from './decisions.js';
@@ -87,6 +88,9 @@ function questionMatchesCategory(q: ClientQuestion, category: RequirementCategor
       return /\b(date|deadline|launch|quickly|asap|timeline|when)\b/.test(text);
     case 'Technical Constraint':
       return /\b(tech|platform|stack|react|wordpress|shopify|device|mobile)\b/.test(text);
+    case 'Budget':
+    case 'Payment schedule':
+      return false;
     case 'Definition of Done':
       return /\b(sign[- ]?off|done|accept|check|criteria|complete)\b/.test(text);
   }
@@ -205,7 +209,7 @@ export function matchClientReply(
     return pa - pb;
   });
 
-  return {
+  return planChanges(result, {
     id: replyId,
     replyText: trimmed,
     reviewedAt: new Date().toISOString(),
@@ -213,7 +217,7 @@ export function matchClientReply(
     context: result.requirements.filter(r => r.status === 'confirmed' && r.guardVerified)
       .map(r => r.sourceQuote).join(' · '),
     proposals,
-  };
+  });
 }
 
 /**
@@ -238,10 +242,33 @@ export function applyReplyEvidence(
   const acceptedItems: RequirementItem[] = [];
   const acceptedByCategory = new Map<RequirementCategory, ReplyProposal[]>();
 
-  for (const rec of replyRecords) {
+  const removed = new Set<string>();
+  const staleChanges: string[] = [];
+  for (const rec of [...replyRecords].reverse()) {
+    for (const id of rec.revision?.removedIds ?? []) removed.add(id);
     for (const p of rec.proposals) {
       if (p.decision !== 'accepted') continue;
-      if (rec.replyText.slice(p.span.start, p.span.end) !== p.proposedQuote) continue;
+      if (rec.replyText.slice(p.span.start, p.span.end) !== p.proposedQuote) {
+        staleChanges.push(p.id);
+        continue;
+      }
+      if (p.change) {
+        const target = [...baseRequirements, ...acceptedItems].find(r => r.id === p.change!.targetId);
+        if (!target || removed.has(target.id) || target.status !== 'confirmed' || target.category !== p.category ||
+          !target.guardVerified || !rec.replyText.includes(p.change.instruction) ||
+          (target.calculatedDate ?? target.sourceQuote) !== p.change.previous) {
+          staleChanges.push(p.id);
+          continue;
+        }
+        // Keep superseded alternatives retired when the winning date changes again.
+        if (p.change.kind === 'shift') {
+          for (const [key,selected] of Object.entries(result.choices ?? {})) {
+            if (selected === target.id) for (const id of key.split('|')) removed.add(id);
+          }
+        }
+        removed.add(target.id);
+        if (p.change.kind === 'reference') continue;
+      }
 
       const list = acceptedByCategory.get(p.category) ?? [];
       list.push(p);
@@ -252,6 +279,7 @@ export function applyReplyEvidence(
         category: p.category,
         status: p.proposedStatus,
         sourceQuote: p.proposedQuote,
+        calculatedDate: p.change?.calculatedDate,
         span: p.span,
         text: p.proposedQuote,
         reason: `Accepted from client reply (${p.linkedGap}): ${p.reason}`,
@@ -262,7 +290,7 @@ export function applyReplyEvidence(
     }
   }
 
-  const replay = reconcile(result, [...baseRequirements, ...acceptedItems], replyRecords);
+  const replay = reconcile(result, [...baseRequirements, ...acceptedItems], replyRecords, removed);
   const { conflicts } = replay;
   const { requirements: active, retired, edges } = dependencies(replay.active, replay.retired, result.dependencyChoices);
   const live = new Set(active.filter(r => r.status === 'confirmed').map(r => r.id));
@@ -324,10 +352,14 @@ export function applyReplyEvidence(
   const confirmed = (category: RequirementCategory) =>
     group(category).filter((r) => r.status === 'confirmed' && r.guardVerified && r.span);
 
-  const nextBriefFields = result.briefFields.map((field, i) => {
+  const fields = [...result.briefFields];
+  for (let i = fields.length; i < categories.length; i++) {
+    fields.push({id:'field-' + i, label:labels[i], value:'Not specified', isUnresolved:false});
+  }
+  const nextBriefFields = fields.map((field, i) => {
     const category = categories[i];
     if (!category) return field;
-    const quotes = [...new Set(confirmed(category).map((r) => r.sourceQuote!))];
+    const quotes = [...new Set(confirmed(category).map((r) => r.calculatedDate ? r.calculatedDate + ' (calculated from “' + r.sourceQuote + '”)' : r.sourceQuote!))];
     const isUnresolved = group(category).some(isOpen);
     const computedValue =
       quotes.join(' · ') ||
@@ -392,7 +424,7 @@ export function applyReplyEvidence(
     };
   });
 
-  for (const cat of decisions) {
+  for (const cat of [...decisions, 'Budget', 'Payment schedule'] as RequirementCategory[]) {
     const idx = categories.indexOf(cat);
     const fieldId = 'field-' + idx;
     if (confirmed(cat).length > 0 && !nextChecklist.some((c) => c.fieldId === fieldId)) {
@@ -409,7 +441,7 @@ export function applyReplyEvidence(
 
   const next: AnalysisResult = {
     ...result,
-    conflicts, retired, originalEvidence, dependencies: edges,
+    conflicts, retired, originalEvidence, dependencies: edges, staleChanges,
     requirements: mergedRequirements,
     briefFields: nextBriefFields,
     checklist: nextChecklist,

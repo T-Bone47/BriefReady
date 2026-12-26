@@ -47,6 +47,8 @@ PREVENT UNSUPPORTED ASSUMPTIONS:
 Never assume common website or software features unless the client explicitly mentions them.
 A website request does not automatically imply authentication, an admin dashboard, payment integration, a database, mobile applications or third-party integrations.
 Include visual direction and technology only when explicitly mentioned.
+For Budget quote the total amount and currency only. Use Payment schedule for deposit or milestone terms.
+Omit both financial categories when absent. Never convert relative dates into invented quotes.
 Never turn recommendations, industry conventions or your own suggestions into confirmed requirements.
 
 SCOPE COVERAGE:
@@ -79,7 +81,7 @@ export function parseExtraction(requestText: string, response: string) {
   const relevant = requirements.filter(
     (r) =>
       r.status !== 'missing' ||
-      (r.category !== 'Visual Direction' && r.category !== 'Technical Constraint'),
+      (!['Visual Direction','Technical Constraint','Budget','Payment schedule'].includes(r.category)),
   );
   if (!relevant.length) throw new Error('No scope decisions returned');
   const merged = mergeCandidates(requestText, relevant, extractLocal(requestText));

@@ -8,7 +8,9 @@ export type RequirementCategory =
   | 'Content & Assets'
   | 'Timeline'
   | 'Technical Constraint'
-  | 'Definition of Done';
+  | 'Definition of Done'
+  | 'Budget'
+  | 'Payment schedule';
 
 export type EvidenceOrigin = 'request' | 'reply';
 
@@ -31,6 +33,7 @@ export interface RequirementItem {
   sourceOrigin?: EvidenceOrigin;
   sourceReplyId?: string;
   resolvedByReplyId?: string;
+  calculatedDate?: string;
 }
 
 export interface BriefField {
@@ -84,6 +87,13 @@ export interface ReplyProposal {
   proposedStatus: 'confirmed' | 'unclear' | 'excluded';
   reason: string;
   decision: ReplyProposalDecision;
+  change?: {
+    kind: 'replace' | 'shift' | 'reference';
+    targetId?: string;
+    previous?: string;
+    calculatedDate?: string;
+    instruction: string;
+  };
 }
 
 export interface ClientReplyRecord {
@@ -92,6 +102,11 @@ export interface ClientReplyRecord {
   reviewedAt: string;
   method?: 'hybrid' | 'local';
   context?: string;
+  unmatched?: string[];
+  reviewedUnmatched?: boolean;
+  impact?: string[];
+  impactIds?: string[];
+  reviewedImpact?: boolean;
   revision?: { removedIds: string[]; decisions: ScopeDiffItem[] };
   proposals: ReplyProposal[];
 }
@@ -163,6 +178,7 @@ export interface AnalysisResult {
   projectTitle?: string;
   dependencies?: { key: string; parent: string; child: string; id: string; decision?: 'keep' | 'drop' }[];
   dependencyChoices?: Record<string, 'keep' | 'drop'>;
+  staleChanges?: string[];
   hybrid?: { added: number; reviewed: number };
   requestId: string;
   originalRequest: string;

@@ -1,3 +1,4 @@
+import { referenceOptions } from '../../server/src/changes';
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
@@ -44,7 +45,7 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
     if (busy) return;
     setNotice('');
     const trimmed = draftReply.trim();
-    if (trimmed.length < 4) {
+    if (!trimmed) {
       setReplyError('Paste the client’s reply first, or load a sample reply.');
       return;
     }
@@ -113,6 +114,10 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
     }
   }
 
+  function patchRecord(id: string, patch: Partial<ClientReplyRecord>) {
+    onUpdate(applyReplyEvidence(result, records.map(r => r.id === id ? {...r, ...patch} : r)));
+  }
+
   function decideAll(recordId: string, decision: 'accepted' | 'rejected') {
     pending.current?.abort();
     const nextRecords = records.map((rec) =>
@@ -120,13 +125,14 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
         ? rec
         : {
             ...rec,
-            proposals: rec.proposals.map((p) => ({ ...p, decision })),
+            proposals: rec.proposals.map((p) =>
+              decision === 'accepted' && p.change?.kind === 'reference' && !p.change.targetId ? p : { ...p, decision }),
           },
     );
     onUpdate(applyReplyEvidence(result, nextRecords));
     notify(
       decision === 'accepted'
-        ? 'All proposed answers accepted — brief updated'
+        ? 'Matched answers applied. Check any remaining decisions.'
         : 'All proposed answers rejected',
     );
   }
@@ -188,7 +194,7 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
             onUpdate(applyReplyEvidence({ ...result, choices }, records));
           }}>
           <small>{option.sourceReplyId ? 'Follow-up ' + (records.length - records.findIndex(r => r.id === option.sourceReplyId)) : 'Original request'}</small>
-          <b>“{option.sourceQuote}”</b>
+          <b>“{option.sourceQuote}”{option.calculatedDate && " · " + option.calculatedDate}</b>
           <span>{conflict.selected === option.id ? 'Selected · Undo' : 'Use this'}</span>
         </button>)}
       </section>)}
@@ -330,6 +336,23 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
                   )}
                 </div>
 
+                {(rec.unmatched?.length || !rec.proposals.length) ? <div className="decision-box change-warning">
+                  <strong>Unmatched wording</strong>
+                  <p>{(rec.unmatched ?? [rec.replyText]).join(' · ')}</p>
+                  <p>Ask for explicit wording or an exact date. Approving other answers leaves this open.</p>
+                  <button className="secondary" aria-pressed={!!rec.reviewedUnmatched}
+                    onClick={() => patchRecord(rec.id, { reviewedUnmatched: !rec.reviewedUnmatched })}>
+                    {rec.reviewedUnmatched ? 'Reopen wording review' : 'Mark wording reviewed'}
+                  </button>
+                </div> : null}
+                {rec.impact?.length ? <div className="decision-box change-warning">
+                  <strong>Scope risk review</strong>
+                  {rec.impact.map(line => <p key={line}>{line}</p>)}
+                  <button className="secondary" aria-pressed={!!rec.reviewedImpact}
+                    onClick={() => patchRecord(rec.id, { reviewedImpact: !rec.reviewedImpact })}>
+                    {rec.reviewedImpact ? 'Reopen impact review' : 'Mark impact reviewed'}
+                  </button>
+                </div> : null}
                 {rec.proposals.length === 0 ? (
                   <p className="r3-hint">
                     No exact requirement phrases were matched in this reply. You can still edit the
@@ -351,13 +374,30 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
                             Reply chars {p.span.start + 1}–{p.span.end}
                           </span>
                         </div>
-                        <p className="r3-matched-q">Question: {p.questionText}</p>
+                        <p className="r3-matched-q">{p.questionText}</p>
                         <blockquote className="r3-quote">“{p.proposedQuote}”</blockquote>
-                        <p className="r3-reason">{p.reason}</p>
+                        {p.change?.kind === 'reference' ? <label className="change-target">
+                          Remove from active scope
+                          <select disabled={p.decision !== 'pending'} value={p.change.targetId ?? ''}
+                            onChange={e => {
+                              const target = referenceOptions(result).find(r => r.id === e.target.value);
+                              patchRecord(rec.id, {proposals:rec.proposals.map(item => item === p
+                                ? {...p, change:{...p.change!, targetId:target?.id, previous:target?.sourceQuote}} : item)});
+                            }}>
+                            <option value="">Choose a feature…</option>
+                            {p.decision !== 'pending' && p.change.targetId ?
+                              <option value={p.change.targetId}>{p.change.previous}</option> :
+                              referenceOptions(result).filter(r => r.sourceReplyId !== rec.id)
+                                .map(r => <option key={r.id} value={r.id}>{r.sourceQuote}</option>)}
+                          </select>
+                          <small>Confirm the intended feature with the client before accepting.</small>
+                        </label> : p.change ? <p className="r3-reason"><b>{p.change.previous} → {p.change.calculatedDate ?? p.proposedQuote}</b>
+                          {p.change.kind === 'shift' && ' · Calculated date'}</p> : <p className="r3-reason">{p.reason}</p>}
+                        {result.staleChanges?.includes(p.id) && <p role="alert">The earlier decision changed. Reset this answer or reject it and match again.</p>}
                         <div className="row r3-proposal-actions">
                           <span className={'r3-decision-pill ' + p.decision}>
                             {p.decision === 'accepted'
-                              ? result.retired?.some(r => r.id === 'reply-req-' + p.id) ? 'Superseded'
+                              ? result.staleChanges?.includes(p.id) ? 'Requires review' : result.retired?.some(r => r.id === 'reply-req-' + p.id) ? 'Superseded'
                                 : result.conflicts?.some(c => !c.selected && c.options.some(o => o.id === 'reply-req-' + p.id))
                                   ? 'Needs a decision' : 'Accepted into brief'
                               : p.decision === 'rejected'
@@ -368,6 +408,7 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
                             <button
                               type="button"
                               className={p.decision === 'accepted' ? 'primary' : 'secondary'}
+                              disabled={p.change?.kind === 'reference' && !p.change.targetId}
                               onClick={() => setProposalDecision(rec.id, p.id, 'accepted')}
                             >
                               <Check size={14} />

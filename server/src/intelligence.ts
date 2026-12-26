@@ -110,7 +110,7 @@ export function inspectReview(result: AnalysisResult) {
   for (const field of result.briefFields.filter(f => f.editedByUser)) {
     if (features(field.value).some(n => inactive.has(n))) flag('Project brief','Edited field mentions excluded work · ' + field.label);
     else if (features(field.value).some(n => !supported.has(n)) ||
-      (field.label === 'Deadline' && field.value !== field.sourceHint))
+      (['Deadline','Budget','Payment schedule'].includes(field.label) && field.value !== field.sourceHint))
       flag('Project brief','Edited commitment lacks supporting evidence · ' + field.label);
     else if (field.value !== field.sourceHint) flag('Project brief','Review manual wording against evidence · ' + field.label, false);
   }
@@ -127,6 +127,19 @@ export function inspectReview(result: AnalysisResult) {
     if (features(c.deliverable + ' ' + c.expectedResult).some(n => inactive.has(n))) flag('Sign-off','A check includes excluded work · ' + c.deliverable);
   }
   if (checks.some(c => c.status === 'failed')) flag('Sign-off','Failed checks require a fix and retest.');
+  if (result.staleChanges?.length) flag('Client reply','A change lost its original target. Reset or reject it and match the message again.');
+  if (result.replyEvidence?.some(r => !r.revision && !r.reviewedUnmatched && (r.unmatched?.length || !r.proposals.length)))
+    flag('Client reply','Review unmatched wording before agreeing to the brief.');
+  if (result.replyEvidence?.some(r => r.impact?.length && !r.reviewedImpact && r.proposals.some(p =>
+    p.decision === 'accepted' && (!r.impactIds || r.impactIds.includes(p.id)) &&
+    confirmed.some(f => f.id === 'reply-req-' + p.id))))
+    flag('Client reply','Review the effort, budget and timing of new work.');
+  if (active.some(r => ['Budget','Payment schedule'].includes(r.category) && r.status === 'unclear'))
+    flag('Client reply','Confirm the commercial terms before sign-off.');
+  const installments = confirmed.filter(r => r.category === 'Payment schedule');
+  const percentages = new Set(installments.map(r => r.sourceQuote!.toLowerCase()));
+  const total = [...percentages].reduce((sum, s) => sum + Number(s.match(/(\d+(?:\.\d+)?)%/)?.[1] ?? 0), 0);
+  if (total > 100.00001) flag('Client reply','Payment milestones exceed 100%. Review the agreed schedule.');
   const awaiting = result.replyEvidence?.some(r => r.proposals.some(p => p.decision === 'pending'));
   if (awaiting) flag('Client reply','Review pending reply proposals before sharing.');
   return { issues, blocked: issues.some(i => i.critical), conflicts: conflicts.length,

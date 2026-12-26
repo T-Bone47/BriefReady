@@ -22,14 +22,13 @@ function featureKeys(item: RequirementItem): string[] {
 }
 
 function dateKey(item: RequirementItem) {
-  const raw = replyKey(item.sourceQuote ?? '').replace(/^(?:(?:launch|target|by|due|date|deadline|is|on|before)\b[\s:]*)+/, '');
-  const stamp = Date.parse(raw);
+  const raw = replyKey(item.calculatedDate ?? item.sourceQuote ?? '').replace(/^(?:(?:launch|target|by|due|date|deadline|is|on|before)\b[\s:]*)+/, '');
+  const stamp = Date.parse(/^\d{4}-\d\d-\d\d$/.test(raw) ? raw + 'T00:00:00Z' : raw + ' UTC');
   return Number.isNaN(stamp) ? raw : String(stamp);
 }
 
 // Replay decisions against immutable evidence so removing a reply can restore earlier facts.
-export function reconcile(result: AnalysisResult, candidates: RequirementItem[], records: ClientReplyRecord[]) {
-  const removed = new Set(records.flatMap(r => r.revision?.removedIds ?? []));
+export function reconcile(result: AnalysisResult, candidates: RequirementItem[], records: ClientReplyRecord[], removed = new Set(records.flatMap(r => r.revision?.removedIds ?? []))) {
   const facts = candidates.filter(r => !removed.has(r.id) && r.guardVerified && r.span &&
     (r.status === 'confirmed' || r.status === 'excluded'));
   const conflicts: NonNullable<AnalysisResult['conflicts']> = [];
@@ -40,11 +39,13 @@ export function reconcile(result: AnalysisResult, candidates: RequirementItem[],
     conflicts.push({ key, options, selected: selected?.id });
     for (const r of options) {
       if (!selected) blocked.add(r.id);
-      else if (r.id !== selected.id && (r.category === 'Timeline' || r.status !== selected.status)) removed.add(r.id);
+      else if (r.id !== selected.id && (r.category === 'Timeline' || r.category === 'Budget' || r.status !== selected.status)) removed.add(r.id);
     }
   }
   const dates = facts.filter(r => r.category === 'Timeline' && r.status === 'confirmed');
   if (new Set(dates.map(dateKey)).size > 1) choose(dates);
+  const budgets = facts.filter(r => r.category === 'Budget' && r.status === 'confirmed');
+  if (new Set(budgets.map(r => r.sourceQuote?.toUpperCase().replace(/[ ,]/g,''))).size > 1) choose(budgets);
   const features = facts.filter(r => r.category === 'Features & Logic');
   for (const boundary of features.filter(r => r.status === 'excluded')) {
     const names = featureKeys(boundary);

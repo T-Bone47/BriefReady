@@ -5,8 +5,12 @@ import type {
 } from './brief.js';
 
 function buildExpectedResult(item: RequirementItem): string {
-  const quote = item.sourceQuote ?? item.text;
+  const quote = item.calculatedDate ? item.calculatedDate + ' (calculated from “' + item.sourceQuote + '”)' : item.sourceQuote ?? item.text;
   switch (item.category) {
+    case 'Budget':
+      return 'Confirm the agreed budget and currency against “' + quote + '”.';
+    case 'Payment schedule':
+      return 'Check the agreed payment milestone against “' + quote + '”.';
     case 'Deliverable':
       return `Delivered “${quote}” is deployed to the agreed staging/live URL and accessible without errors.`;
     case 'Pages & Scope':
@@ -27,8 +31,11 @@ function buildExpectedResult(item: RequirementItem): string {
 }
 
 function buildDeliverableTitle(item: RequirementItem): string {
-  const quote = item.sourceQuote ?? item.text;
+  const quote = item.calculatedDate ? item.calculatedDate + ' (calculated from “' + item.sourceQuote + '”)' : item.sourceQuote ?? item.text;
   switch (item.category) {
+    case 'Budget':
+    case 'Payment schedule':
+      return 'Verify ' + item.category.toLowerCase() + ' · ' + quote;
     case 'Deliverable':
       return `Verify deliverable: ${quote}`;
     case 'Pages & Scope':
@@ -102,7 +109,7 @@ export function syncAcceptanceChecks(
   for (const candidate of fresh) {
     const key = candidate.category + '::' + (candidate.sourceQuote ?? '').trim().toLowerCase();
     const prev = byQuote.get(key);
-    if (prev) {
+    if (prev && !(candidate.category === 'Timeline' && prev.id !== candidate.id && candidate.deliverable !== prev.deliverable)) {
       merged.push({ ...prev, id: candidate.id, sourceOrigin: candidate.sourceOrigin });
       usedIds.add(prev.id);
     } else {

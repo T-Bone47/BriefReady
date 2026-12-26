@@ -3196,3 +3196,18 @@
   .review-issue { grid-template-columns: auto 1fr; }
   .review-issue b { grid-column: 2; }
 }
+
+.change-warning, .change-target { margin-block: 12px; overflow-wrap: anywhere; }
+.change-target { display: grid; gap: 6px; font-weight: 650; }
+.change-target select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.change-warning .secondary { white-space: normal; }
+.change-warning .secondary[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }

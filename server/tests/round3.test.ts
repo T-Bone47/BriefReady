@@ -1,3 +1,4 @@
+import { readArchive, writeArchive } from '../src/archive.js';
 import { parseExtraction } from '../src/gemini.js';
 import { inspectReview, draftNotice } from '../src/intelligence.js';
 import test from 'node:test';
@@ -399,4 +400,94 @@ test('informal payment removal conflicts with earlier online payments', () => {
   const choices = { [choice.key]:choice.options.find(r => r.status === 'excluded')!.id };
   const next = applyReplyEvidence({...later, choices}, later.replyEvidence!);
   assert.equal(next.dependencies?.[0].child, 'Razorpay');
+});
+
+test('replacement approval retires the old test, rejection and undo leave the old scope intact', () => {
+  const initial = audit('Use Razorpay. Done when Razorpay accepts a card.');
+  const rec = matchClientReply(initial, 'Use Stripe instead of Razorpay.', 'pay');
+  assert.equal(rec.proposals.length,1);
+  assert.equal(applyReplyEvidence(initial,[rec]).briefFields[2].value,'Razorpay');
+  rec.proposals[0].decision = 'accepted';
+  const applied = applyReplyEvidence(initial,[rec]);
+  assert.equal(applied.briefFields[2].value,'Stripe');
+  assert.ok(!applied.acceptanceChecks?.some(c => c.sourceQuote?.includes('Razorpay')));
+  assert.equal(applyReplyEvidence(applied,[]).briefFields[2].value,'Razorpay');
+  rec.proposals[0].decision = 'rejected';
+  assert.equal(applyReplyEvidence(applied,[rec]).briefFields[2].value,'Razorpay');
+});
+
+test('calculated dates preserve exact evidence and invalidate a later shift if its base is removed', () => {
+  const first = acceptReply(audit('Launch by 28 February 2028.'),'Move launch 2 days later.','a');
+  const next = acceptReply(first,'Bring the launch forward by 1 day.','b');
+  assert.match(next.briefFields[5].value,/2028-02-29/);
+  assert.equal(inspectReview(next).verified,1);
+  assert.match(formatHandoverReport(next,next.acceptanceChecks!),/2028-02-29/);
+  const stale = applyReplyEvidence(next,[next.replyEvidence![0]]);
+  assert.equal(stale.staleChanges?.length,1);
+  assert.equal(stale.briefFields[5].value,'by 28 February 2028');
+  assert.ok(inspectReview(stale).issues.some(i => i.message.includes('lost its original target')));
+});
+
+test('an accepted shift uses the chosen date without reviving a previously rejected alternative', () => {
+  const a = acceptReply(audit('Launch by 1 January 2028.'),'Launch on 15 January 2028.','later');
+  const d = a.conflicts![0];
+  const chosen = applyReplyEvidence({...a,choices:{[d.key]:d.options.find(o => o.sourceReplyId)!.id}},a.replyEvidence!);
+  const shifted = acceptReply(chosen,'Move the deadline 3 days earlier.','shift');
+  assert.match(shifted.briefFields[5].value,/2028-01-12/);
+  assert.equal(inspectReview(shifted).conflicts,0);
+});
+
+test('an unmatched reply protects a completed handover until acknowledged', () => {
+  const a = audit('Build a site. Pages: Home, About. Include login. We provide copy. Launch by 1 May 2027. Done when a user signs in.');
+  a.acceptanceChecks = generateAcceptanceChecks(a).map(c => ({...c,status:'passed'}));
+  assert.equal(draftNotice(a),'');
+  const r = matchClientReply(a,'Please handle tax reconciliation too.');
+  const held = applyReplyEvidence(a,[r]);
+  assert.match(formatHandoverReport(held,held.acceptanceChecks!),/Draft ·/);
+  const done = applyReplyEvidence(held,[{...r,reviewedUnmatched:true}]);
+  assert.equal(draftNotice(done),'');
+  assert.ok(matchClientReply(a,'We only need guest checkout now.').unmatched?.length);
+});
+
+test('budget conflicts require a decision and payment schedules above 100% require review', () => {
+  const initial = audit('Budget ₹50,000. Pay 60% upfront and 50% on delivery.');
+  assert.ok(inspectReview(initial).issues.some(i => i.message.includes('exceed 100%')));
+  const next = acceptReply(initial,'Budget is now ₹30,000.','money');
+  assert.equal(next.conflicts![0].options[0].category,'Budget');
+  assert.equal(next.briefFields[8].value,'To be confirmed');
+  const choice = next.conflicts![0];
+  const final = applyReplyEvidence({...next,choices:{[choice.key]:choice.options[1].id}},next.replyEvidence!);
+  assert.equal(final.briefFields[8].value,'₹30,000');
+  assert.doesNotMatch(formatHandoverReport(final,final.acceptanceChecks!),/50,000/);
+  assert.equal(audit('The product sells for $99.').briefFields[8].sourceHint,undefined);
+});
+
+test('scope review is tied to added work and clears if only a date is accepted', () => {
+  const a = audit('Build a website with login. Launch by 10 June 2027.');
+  const r = matchClientReply(a, 'Add live chat and move launch 1 day earlier.');
+  assert.ok(r.impact?.some(i => i.includes('Earlier deadline')));
+  r.proposals.forEach(p => p.decision = p.category === 'Timeline' ? 'accepted' : 'rejected');
+  const b = applyReplyEvidence(a,[r]);
+  assert.ok(!inspectReview(b).issues.some(i => i.message.includes('effort')));
+});
+
+test('portable copies preserve revision history and reject damaged or sensitive files', () => {
+  const initial = audit('Build a website with login.');
+  const diff = compareRevision(initial,'Build a website with login and analytics.','approved');
+  diff.items.forEach(i => { if (i.kind !== 'unchanged') i.decision='approved'; });
+  const result = applyRevision(initial,diff);
+  result.acceptanceChecks![0].notes = 'Check on Safari';
+  const snapshot = {id:'source',updated:1,initial,result,tab:'Sign-off',draftReply:'unsent',revisedDraft:diff.revisedText,
+    revisions:[diff],selectedVersion:diff.comparedAt, apiKey:'omit-me'};
+  const raw = writeArchive(snapshot);
+  assert.ok(!raw.includes('omit-me'));
+  const copy = readArchive(raw);
+  assert.notEqual(copy.id,'source');
+  assert.equal(copy.result.acceptanceChecks![0].notes,'Check on Safari');
+  assert.deepEqual(copy.result.replyEvidence![0].revision?.removedIds,result.replyEvidence![0].revision?.removedIds);
+  assert.equal(copy.selectedVersion,diff.comparedAt);
+  assert.equal(copy.revisions[0].items.find(i => i.kind === 'added')?.decision,'approved');
+  assert.throws(() => readArchive(raw.replace('unsent','api_key=not-a-real-key')));
+  assert.throws(() => readArchive('not JSON'));
+  assert.throws(() => readArchive(' '.repeat(5*1024*1024+1)));
 });

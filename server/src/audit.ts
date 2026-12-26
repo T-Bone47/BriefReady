@@ -14,6 +14,8 @@ export const categories = [
   'Timeline',
   'Technical Constraint',
   'Definition of Done',
+  'Budget',
+  'Payment schedule',
 ] as const;
 export const decisions: RequirementCategory[] = [
   'Pages & Scope',
@@ -31,6 +33,8 @@ export const labels = [
   'Deadline',
   'Technology',
   'Definition of done',
+  'Budget',
+  'Payment schedule',
 ];
 const questions = [
   'What should we deliver, and who will use it?',
@@ -41,6 +45,8 @@ const questions = [
   'What exact date should we plan to launch?',
   'Which platforms, tools or devices must we support?',
   'Which checks must pass before you sign off on the work?',
+  'What total budget and currency should we use?',
+  'What payment amounts and milestones should we agree on?',
 ];
 
 export type Candidate = {
@@ -80,6 +86,15 @@ export function buildAudit(text: string, candidates: Candidate[], mode: EngineMo
       item.text = 'Unverified ' + item.category.toLowerCase() + ' claim';
       item.reason = 'No exact match in the request. Excluded from the brief.';
     } else item.text = item.sourceQuote!;
+  }
+  const budgets = requirements.filter(r => r.category === 'Budget' && r.status === 'confirmed');
+  if (new Set(budgets.map(r => r.sourceQuote)).size > 1) {
+    for (const r of budgets) {
+      r.status = 'unclear';
+      r.reason = 'Multiple amounts found. Confirm one total budget.';
+      const log = guard.log.find(l => l.itemId === r.id);
+      if (log) log.finalStatus = 'unclear';
+    }
   }
   const originalEvidence = [...requirements];
   const graph = dependencies(requirements, [], {});

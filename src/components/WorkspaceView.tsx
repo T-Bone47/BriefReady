@@ -127,7 +127,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
     } catch (error) { notify((error as Error).message); }
   }
   const [projectId] = useState(() => saved?.id ?? crypto.randomUUID());
-  const [autosave, setAutosave] = useState(!!saved);
+  const [autosave, setAutosave] = useState(!!saved && !saved.imported);
   const [saveError, setSaveError] = useState(false);
 
   function setResult(next: AnalysisResult) {
@@ -222,6 +222,19 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
       }
       notify('Clipboard unavailable. Try downloading the report.');
     }
+  }
+
+  async function exportProject() {
+    if (!confirm('This unencrypted project includes client messages, drafts, history and private notes. Keep it private and remove sensitive text before sharing. Download project?')) return;
+    try {
+      const {writeArchive} = await import('../../server/src/archive');
+      const json = writeArchive({id:projectId, updated:Date.now(),initial,result,draftReply,revisedDraft,revisions,selectedVersion,tab});
+      const anchor = document.createElement('a');
+      anchor.href = URL.createObjectURL(new Blob([json],{type:'application/json'}));
+      anchor.download = 'BriefReady-' + result.requestId + '.json';
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(anchor.href), 2000);
+    } catch (err) { notify(err instanceof Error ? err.message : 'Project export failed.'); }
   }
 
   function download() {
@@ -361,6 +374,9 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
               <Columns2 size={16} />
               Before &amp; after
             </button>
+            {!tour && <button className="back" onClick={exportProject}>
+              <Download size={15}/> Export project
+            </button>}
             <button className="back" onClick={leave}>
               <ArrowLeft size={16} />
               {tour ? 'Exit demo' : 'Edit request'}

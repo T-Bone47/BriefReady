@@ -53,5 +53,5 @@ The server handles provider credentials and validates live analysis. Reply match
 - These are internal review decisions. A printed signature line does not authenticate the client. Obtain agreement separately.
 - Local matching focuses on English web projects. Read every excerpt. A missing sentence in a full revision proposes removal and needs review. Date and feature heuristics can miss indirect language.
 - Autosaved data is unencrypted and specific to one browser and origin. Keep sensitive client projects off shared devices. Only completed review state and supported drafts are saved.
-- **Next milestone** — portable project archives. Validate a versioned schema, redact private fields and verify that an export and reimport preserve every decision without including credentials.
-- **Following milestone** — pilot client review with revocable, time-limited access. Verify that a reviewer can see only the intended revision and that expiry prevents further access. This would require a separate persistence and access-control design.
+- **Project transfer** is available under Export project and Projects → Import project. The archive contains unencrypted client information and private notes. Provider settings are excluded.
+- **Next milestone** — pilot client review with revocable, time-limited access. Verify that a reviewer can see only the intended revision and that expiry prevents further access. This would require a separate persistence and access-control design.
