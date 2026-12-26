@@ -1,3 +1,4 @@
+import { inspectReview } from '../../server/src/intelligence.js';
 import { useState, type FormEvent } from 'react';
 import {
   CheckCircle2,
@@ -150,8 +151,9 @@ export function AcceptanceChecksPanel({
         <p className="r3-hint">
           {stats.total === 0
             ? 'No confirmed deliverables yet. Confirm requirements via Client reply or add a custom sign-off check below.'
-            : stats.readyForSignOff && !result.conflicts?.some(c => !c.selected)
+            : stats.readyForSignOff && !inspectReview(result).blocked
               ? 'All sign-off checks have passed. Ready to export the final handover report.'
+              : stats.readyForSignOff ? 'Resolve the outstanding review checks before sign-off.'
               : `${stats.failed} failed and ${stats.pending} pending checks remain before final sign-off.`}
         </p>
       </div>

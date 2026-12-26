@@ -216,6 +216,10 @@ export default function App() {
         <WorkspaceView
           key={result.requestId}
           initial={result}
+          reviewOnline={gemini && !tour && !qa ? async (value, signal) =>
+            analyzeProjectRequest(value, { simulateFailure: false, simulateHallucinatedQuote: false }, true, signal, undefined, config)
+            : undefined}
+          provider={provider}
           saved={saved}
           guided={guided}
           notify={notify}
@@ -321,7 +325,7 @@ export default function App() {
                 </button>
               </div>
               <p>
-                Local analysis runs in your browser. Live mode sends the submitted message through
+                Local analysis runs in your browser. Follow-up matching stays local unless you select a provider review for that reply. Live mode sends the submitted message through
                 BriefReady to {provider}. Remove sensitive details first.
               </p>
               <p>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -16,6 +16,8 @@ import { getSampleReply } from '../data/specimens';
 import { replySegments } from '../engine/segments';
 
 interface Props {
+  provider: string;
+  reviewOnline?: (value: string, signal: AbortSignal) => Promise<AnalysisResult>;
   draftReply: string;
   setDraftReply: (text: string) => void;
   result: AnalysisResult;
@@ -23,7 +25,7 @@ interface Props {
   notify: (msg: string) => void;
 }
 
-export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraftReply }: Props) {
+export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraftReply, reviewOnline, provider }: Props) {
   const [replyError, setReplyError] = useState('');
   const records = result.replyEvidence ?? [];
   const beforeCoverage = readiness({
@@ -34,7 +36,13 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
   });
   const currentCoverage = readiness(result);
 
-  function runMatch() {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const pending = useRef<AbortController>();
+  useEffect(() => () => pending.current?.abort(), [result, provider, reviewOnline === undefined]);
+  async function runMatch(online = false) {
+    if (busy) return;
+    setNotice('');
     const trimmed = draftReply.trim();
     if (trimmed.length < 4) {
       setReplyError('Paste the client’s reply first, or load a sample reply.');
@@ -51,7 +59,25 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
       notify('Duplicate reply skipped');
       return;
     }
-    const record = matchClientReply(result, trimmed);
+    let model;
+    if (online && reviewOnline) {
+      const controller = new AbortController();
+      pending.current = controller;
+      setBusy(true);
+      try {
+        const audit = await reviewOnline(trimmed, controller.signal);
+        if (controller.signal.aborted) return;
+        if (audit.engineMode.startsWith('live-')) {
+          model = audit.requirements.filter(r => r.guardVerified && r.span && r.sourceQuote && r.status !== 'missing')
+            .map(r => ({category: r.category, status: r.status, sourceQuote: r.sourceQuote!, reason: r.reason}));
+          setNotice(provider + ' and local rules checked this reply. Verify the suggestions before accepting.');
+        } else setNotice('Provider unavailable. Matched with local rules only.');
+      } catch {
+        if (controller.signal.aborted) return;
+        setNotice('Provider unavailable. Matched with local rules only.');
+      } finally { setBusy(false); }
+    }
+    const record = matchClientReply(result, trimmed, undefined, model);
     const nextRecords = [record, ...records];
     onUpdate(applyReplyEvidence(result, nextRecords));
     setDraftReply('');
@@ -67,6 +93,7 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
     proposalId: string,
     decision: ReplyProposalDecision,
   ) {
+    pending.current?.abort();
     const nextRecords = records.map((rec) =>
       rec.id !== recordId
         ? rec
@@ -87,6 +114,7 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
   }
 
   function decideAll(recordId: string, decision: 'accepted' | 'rejected') {
+    pending.current?.abort();
     const nextRecords = records.map((rec) =>
       rec.id !== recordId
         ? rec
@@ -104,6 +132,7 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
   }
 
   function removeReplyRecord(recordId: string) {
+    pending.current?.abort();
     const nextRecords = records.filter((r) => r.id !== recordId);
     onUpdate(applyReplyEvidence(result, nextRecords));
     notify('Client reply removed — readiness recalculated');
@@ -111,6 +140,8 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
 
   return (
     <div className="r3-panel">
+      {busy && <button className="secondary" onClick={() => pending.current?.abort()}>Cancel provider review</button>}
+      <fieldset disabled={busy} className="reply-controls">
       <div className="row section-heading">
         <div>
           <h2>Client reply review</h2>
@@ -132,6 +163,20 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
         </button>
       </div>
 
+      {result.dependencies?.map(edge => <section key={edge.key} className="decision-box dependency">
+        <strong>Dependency review · {edge.child}</strong>
+        <p>“{edge.parent}” was removed or excluded. Does “{edge.child}” still work independently?</p>
+        <div className="choice-bar">
+          {(['keep','drop'] as const).map(choice => <button key={choice} className="secondary"
+            aria-pressed={edge.decision === choice} onClick={() => {
+              const dependencyChoices = { ...result.dependencyChoices };
+              if (edge.decision === choice) delete dependencyChoices[edge.key];
+              else dependencyChoices[edge.key] = choice;
+              onUpdate(applyReplyEvidence({ ...result, dependencyChoices }, records));
+            }}>{choice === 'keep' ? 'Keep independently' : 'Remove from scope'}</button>)}
+          <small>{edge.decision ? 'Select again to undo' : 'Awaiting a decision'}</small>
+        </div>
+      </section>)}
       {result.conflicts?.map(conflict => <section className="decision-box" key={conflict.key}>
         <strong>{conflict.selected ? 'Decision recorded' : 'Conflicting instructions'} · {conflict.options[0].category}</strong>
         <p>Choose the instruction that applies. The other evidence stays in the history.</p>
@@ -187,14 +232,21 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
             type="button"
             className="primary"
             disabled={!draftReply.trim()}
-            onClick={runMatch}
+            onClick={() => runMatch()}
           >
             <Reply size={15} />
             Match quotes to questions
           </button>
+          {reviewOnline && <>
+            <button type="button" className="secondary" disabled={draftReply.trim().length < 10}
+              onClick={() => runMatch(true)}>{busy ? 'Checking reply…' : 'Also check with ' + provider}</button>
+            <small>Optional · Sends only this reply to {provider} via the server. Use at least 10 characters.</small>
+          </>}
         </div>
       </div>
 
+      {notice && <p role="status" className="r3-hint">{notice}</p>}
+      </fieldset>
       {records.length === 0 ? (
         <div className="r3-empty">
           <p>
@@ -218,7 +270,7 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
               <section key={rec.id} className="r3-reply-round">
                 <div className="row r3-round-head">
                   <div>
-                    <b>Client reply #{records.length - rIdx}</b>
+                    <b>Client reply #{records.length - rIdx} · {rec.method === 'hybrid' ? 'Hybrid' : 'Local'}</b>
                     <small>
                       {' '}
                       · {acceptedCount} accepted · {pendingCount} pending ·{' '}
@@ -261,6 +313,7 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
                   </div>
                 </div>
 
+                {rec.context && <details className="prior-context"><summary>Agreed when this reply was matched</summary><p>{rec.context}</p></details>}
                 <div className="r3-reply-source">
                   {segs.map((seg, i) =>
                     typeof seg === 'string' ? (

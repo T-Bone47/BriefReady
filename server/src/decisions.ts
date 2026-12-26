@@ -17,7 +17,8 @@ export function uniqueReplies(records: ClientReplyRecord[]) {
 }
 
 function featureKeys(item: RequirementItem): string[] {
-  return (item.sourceQuote?.toLowerCase().match(featureNames) ?? []);
+  return (item.sourceQuote?.toLowerCase().match(featureNames) ?? []).map(name =>
+    /^(?:online payments?|payment stuff|payments?|payment integration)$/.test(name) ? 'payments' : name);
 }
 
 function dateKey(item: RequirementItem) {

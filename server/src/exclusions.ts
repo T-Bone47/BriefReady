@@ -2,17 +2,17 @@ import type { Candidate } from './audit.js';
 
 // Keep the negation in the evidence. A single list is one quoted boundary.
 export const featureNames =
-  /\b(?:wholesale inquiry form|contact form|booking form|checkout|login|authentication|search filter|payment gateway|newsletter signup|book a call|admin panel|blog section|shopping cart|online payments?|payments?|sign[- ]?up|booking system|search|CMS|user accounts?|registration|chatbot|social login|live chat|blog|analytics|password reset|dark mode|subscriptions?|user profiles?|file uploads?)\b/gi;
-const item = String.raw`(?:(?:a|an|the|any)\s+)?` + featureNames.source;
+  /\b(?:cash on delivery|payment integration|payment stuff|razorpay|stripe|paypal|whatsapp(?: ordering)?|login page|account dashboard|email notifications?|order history|guest checkout|saved cards?|download invoices?|two-factor authentication|wholesale inquiry form|contact form|booking form|checkout|login|authentication|search filter|payment gateway|newsletter signup|book a call|admin panel|blog section|shopping cart|online payments?|payments?|sign[- ]?up|booking system|search|CMS|user accounts?|registration|chatbot|social login|live chat|blog|analytics|password reset|dark mode|subscriptions?|user profiles?|file uploads?)\b/gi;
+const item = String.raw`(?:(?:a|an|the|any|our)\s+)?` + featureNames.source;
 const list = item + String.raw`(?:(?:,\s*(?:(?:or|and)\s+)?|\s+(?:or|and|nor)\s+)` + item + ')*';
-const negative = String.raw`\b(?:no(?: need for)?|without|exclude|skip|avoid|remove|drop|scrap|cancel|forget|leave out|(?:do not|don['’]t|never) (?:include|add|need|want|build|use))\s+`;
-const suffix = String.raw`\s+(?:(?:is|are)\s+)?(?:excluded|out of scope|not required|not needed|not included|unnecessary)\b`;
+const negative = String.raw`\b(?:ditch|hata do|no(?: need for)?|without|exclude|skip|avoid|remove|drop|scrap|cancel|forget|leave out|(?:do not|don['’]t|never) (?:include|add|need|want|build|use))\s+`;
+const suffix = String.raw`\s+(?:(?:is|are)\s+)?(?:nahi chahiye|mat rakho|hata do|excluded|out of scope|not required|not needed|not included|unnecessary)\b`;
 const boundary = new RegExp(
   '(?:' + negative + list + '|' + list + suffix + '|\\bleave\\s+' + list + '\\s+out\\b)',
   'gi',
 );
 const cue =
-  /\b(?:no|without|exclude|excluded|skip|avoid|remove|drop|scrap|cancel|forget|leave out|do not|don['’]t|never|out of scope|not required|not needed|not included|unnecessary)\b/i;
+  /\b(?:ditch|hata do|nahi chahiye|mat rakho|no|without|exclude|excluded|skip|avoid|remove|drop|scrap|cancel|forget|leave out|do not|don['’]t|never|out of scope|not required|not needed|not included|unnecessary)\b/i;
 const tentative = /\b(?:if|maybe|might|perhaps|possibly|optional|could|whether)\b/i;
 
 // A negated removal or a user action is not a scope reversal.
@@ -35,11 +35,18 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
       !/^\s*(?:\?|is required|is needed|is necessary|unless\b)/i.test(tail)
     );
   });
+  // A later “login page” is not a second occurrence of the feature “login”.
+  const mentions = Array.from(text.matchAll(featureNames));
   const entries = raw
     .map((c) => ({ ...c }))
     .filter((c) => {
       if (!c.sourceQuote.trim() || !text.includes(c.sourceQuote)) return true;
       // Keep the positive occurrence when another sentence disagrees.
+      if (c.category === 'Features & Logic') {
+        const sameFeature = mentions.filter(m => m[0] === c.sourceQuote);
+        if (sameFeature.length) return sameFeature.some(m => !ranges.some(b =>
+          m.index! >= b.index! && m.index! + m[0].length <= b.index! + b[0].length));
+      }
       const first = text.indexOf(c.sourceQuote);
       const last = text.lastIndexOf(c.sourceQuote);
       return !ranges.some(
@@ -86,7 +93,7 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
       reason: 'The client explicitly left this out of scope.',
     });
   }
-  const targetedReversal = /\b(?:remove|drop|scrap|cancel|forget)\b/i;
+  const targetedReversal = /\b(?:ditch|hata do|remove|drop|scrap|cancel|forget)\b/i;
   const discourseReversal =
     /^(?:actually|never ?mind|on second thought|(?:i|we)(?:'ve| have)? changed (?:my|our) mind|instead(?!\s+of\b))[,:\s]*(?:i|we)?$/i;
   const prevSentenceReversal =

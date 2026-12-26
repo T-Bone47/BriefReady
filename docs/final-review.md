@@ -31,7 +31,9 @@ flowchart TD
   B -->|Live| D[Express API and provider]
   D --> E[Zod validation]
   D -->|Unavailable| C
-  E --> F[Quote Guard and context checks]
+  E --> N1[Combine model and local evidence]
+  C --> N1
+  N1 --> F[Quote Guard and context checks]
   C --> F
   F --> G[Source evidence and open questions]
   G --> H[Reply decisions and conflict review]
@@ -44,7 +46,7 @@ flowchart TD
   J --> N[Change request PDF]
 ```
 
-The server handles provider credentials and validates live analysis. Reply matching, comparisons, approvals and print rendering run in the browser with shared TypeScript rules. The comparison API also supports independent requests. No database or account is required.
+The server handles provider credentials and validates live analysis. Reply matching runs in the browser by default. An optional live check sends just the current reply through the API. Comparisons, approvals and print rendering use shared TypeScript rules in the browser. The comparison API also supports independent requests. No database or account is required.
 
 ## Limits and roadmap
 

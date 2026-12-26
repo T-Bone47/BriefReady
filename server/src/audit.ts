@@ -1,3 +1,4 @@
+import { dependencies, rankQuestions } from './intelligence.js';
 import { classifyExclusions } from './exclusions.js';
 import { invalidDate } from './contextReview.js';
 import { reviewContext } from './contextReview.js';
@@ -80,6 +81,9 @@ export function buildAudit(text: string, candidates: Candidate[], mode: EngineMo
       item.reason = 'No exact match in the request. Excluded from the brief.';
     } else item.text = item.sourceQuote!;
   }
+  const originalEvidence = [...requirements];
+  const graph = dependencies(requirements, [], {});
+  requirements.splice(0, requirements.length, ...graph.requirements);
   const group = (category: RequirementCategory) => requirements.filter((r) => r.category === category);
   const confirmed = (category: RequirementCategory) =>
     group(category).filter((r) => r.status === 'confirmed');
@@ -162,7 +166,9 @@ export function buildAudit(text: string, candidates: Candidate[], mode: EngineMo
       },
     ];
   });
-  return {
+  return rankQuestions({
+    dependencies: graph.edges,
+    originalEvidence: graph.edges.length ? [...originalEvidence, ...requirements.filter(r => r.id.startsWith('gap-'))] : undefined,
     requestId: 'BR-' + Math.floor(1000 + Math.random() * 9000),
     originalRequest: text,
     analyzedAt: new Date().toISOString(),
@@ -175,7 +181,7 @@ export function buildAudit(text: string, candidates: Candidate[], mode: EngineMo
     quoteGuardLog: guard.log,
     quotePassRate: guard.passRate,
     rejectedQuoteCount: guard.rejectedCount,
-  };
+  });
 }
 
 export function isOpen(item: RequirementItem) {

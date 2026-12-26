@@ -50,14 +50,17 @@ export function reviewContext(text: string, item: RequirementItem): string | und
       .pop()!;
     const after = text.slice(i + quote.length);
     if (
-      /\b(?:no|without|exclude|do not|don't|don’t|never|not|avoid|remove|skip|maybe|optional|instead of)\s+(?:(?:a|an|the|any|need|want|include|use|add|for|to)\s+)*$/i.test(
+      /\b(?:ditch|hata do|no|without|exclude|do not|don't|don’t|never|not|avoid|remove|skip|maybe|optional|instead of)\s+(?:(?:a|an|the|any|need|want|include|use|add|for|to)\s+)*$/i.test(
         before,
       ) ||
-      /^\s*(?:(?:is |are )?(?:optional|excluded|out of scope|not needed|not required|not included|unnecessary)|isn't needed)\b/i.test(
+      /^\s*(?:(?:is |are )?(?:nahi chahiye|hata do|mat rakho|optional|excluded|out of scope|not needed|not required|not included|unnecessary)|isn't needed)\b/i.test(
         after,
       )
     )
       return review;
+    if (alternatives && (/\b(?:example|reference|similar to|inspired by|competitor|looks? like)\s*:?\s*$/i.test(before) ||
+      /^\s+(?:only\s+)?as (?:an? )?(?:example|reference|inspiration)\b/i.test(after)))
+      return 'This may be a reference only. Confirm whether it belongs in the scope.';
     if (alternatives && (/\bor\s+(?:(?:a|an|the|by|on)\s+)?$/i.test(before) || /^\s+or\b/i.test(after)))
       return review;
   }

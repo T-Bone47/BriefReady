@@ -2,6 +2,8 @@ import { getSampleReply } from '../data/specimens';
 import { applyRevision, compareRevision } from '../../server/src/revisions';
 import { scopeRisks } from '../../server/src/scopeCompare';
 import { applyReplyEvidence, matchClientReply } from '../../server/src/replyReview';
+import { inspectReview, draftNotice } from '../../server/src/intelligence';
+import { ReviewHealth } from './ReviewHealth';
 import { EvidenceTrail } from './EvidenceTrail';
 import { WorkflowRail } from './WorkflowRail';
 import { saveProject, type Snapshot } from './Projects';
@@ -67,13 +69,15 @@ type Tab = (typeof tabs)[number];
 interface Props {
   saved?: Snapshot;
   guided: boolean;
+  provider: string;
+  reviewOnline?: (value: string, signal: AbortSignal) => Promise<AnalysisResult>;
   tour: boolean;
   initial: AnalysisResult;
   onBack: () => void;
   notify: (msg: string) => void;
 }
 
-export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: Props) {
+export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, reviewOnline, provider }: Props) {
   const [handover, setHandover] = useState<'change' | 'handover' | null>(null);
   useEffect(() => {
     if (!handover) return;
@@ -138,8 +142,8 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
     setResultState({ ...result, acceptanceChecks: nextChecks });
   }
 
-  const baselineFields = result.replyEvidence?.length
-    ? applyReplyEvidence({ ...initial, choices: result.choices }, result.replyEvidence).briefFields
+  const baselineFields = result.replyEvidence?.length || result.dependencies?.length
+    ? applyReplyEvidence({ ...initial, choices: result.choices, dependencyChoices: result.dependencyChoices }, result.replyEvidence ?? []).briefFields
     : initial.briefFields;
 
   function leave() {
@@ -263,6 +267,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
   const evidenceStatus = (r: AnalysisResult['requirements'][number]) =>
     r.guardVerified === false ? 'blocked' : r.status;
   const coverage = readiness(result);
+  const diagnostics = inspectReview(result);
   const counts = statuses
     .map((status) => ({
       status,
@@ -378,7 +383,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
           </span>
           <span>
             <strong>{coverage.settled} of 5 kickoff decisions confirmed</strong>
-            {coverage.recommendation}
+            {diagnostics.blocked && coverage.percent === 100 ? 'Review the flagged decisions before committing.' : coverage.recommendation}
           </span>
         </p>
         <div className="buttons">
@@ -434,6 +439,11 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
           </span>
         </div>
       </section>
+      <ReviewHealth result={result} review={diagnostics} navigate={goTo} />
+      {diagnostics.pending > 0 && <div className="notice conflict-banner">
+        {diagnostics.pending} dependent {diagnostics.pending === 1 ? 'feature needs' : 'features need'} review.
+        <button className="secondary" onClick={() => { goTo('Client reply'); requestAnimationFrame(() => document.querySelector('.dependency')?.scrollIntoView({block:'center'})); }}>Review dependencies</button>
+      </div>}
       {result.conflicts?.some(c => !c.selected) && <div className="notice conflict-banner" role="alert">
         Conflicting instructions need review before sign-off.
         <button className="secondary" onClick={() => { goTo('Client reply'); requestAnimationFrame(() => document.querySelector('.decision-box')?.scrollIntoView({block:'center'})); }}>Resolve conflicts</button>
@@ -955,7 +965,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
                     }
                   />
                   <label>
-                    <b>{q.linkedGap}</b> {q.priority === 'high' && <small> · High priority</small>}
+                    <b>{q.linkedGap}</b> <small> · {q.priority === 'high' ? 'Blocking' : q.priority === 'optional' ? 'Optional' : 'Important'}</small>
                     {q.editedByUser && <small> · Edited</small>}
                     <textarea
                       rows={2}
@@ -995,7 +1005,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided }: 
           )}
 
           {tab === 'Client reply' && (
-            <ClientReplyPanel draftReply={draftReply} setDraftReply={setDraftReply}
+            <ClientReplyPanel provider={provider} reviewOnline={reviewOnline} draftReply={draftReply} setDraftReply={setDraftReply}
               result={result}
               onUpdate={updateResultWithReply}
               notify={notify}
@@ -1132,6 +1142,7 @@ function ChangePrint({ result, diff }: { result: AnalysisResult; diff: ScopeComp
   return <section className="printout handover">
     <div className="print-head"><b>BriefReady</b><span>Change request / {result.requestId} · {diff.comparedAt.slice(0,10)}</span></div>
     <h1>{reportName(result)}</h1>
+    {draftNotice(result) && <p><strong>{draftNotice(result)}</strong></p>}
     <div className="print-summary"><strong>{diff.addedCount + diff.removedCount + diff.changedCount}</strong>
       <div><b>Changes against {diff.baseline === 'approved' ? 'approved scope' : 'the original request'}</b>
         <p>{diff.addedCount} added · {diff.removedCount} removed · {diff.changedCount} changed</p>

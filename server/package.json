@@ -8,6 +8,7 @@
     "dev": "tsx watch --include .env src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
+    "benchmark": "tsx tests/benchmark.ts",
     "test": "tsx --test tests/quoteGuard.test.ts tests/analysis.test.ts tests/round3.test.ts"
   },
   "dependencies": {

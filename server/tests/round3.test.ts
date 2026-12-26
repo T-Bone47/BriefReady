@@ -1,3 +1,5 @@
+import { parseExtraction } from '../src/gemini.js';
+import { inspectReview, draftNotice } from '../src/intelligence.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -284,4 +286,117 @@ test('partial approval updates only chosen evidence and blocks stale replay', ()
   assert.ok(next.acceptanceChecks?.some(c => c.sourceQuote === 'booking form'));
   assert.equal(compareRevision(next, text, 'approved').items.filter(i => i.kind !== 'unchanged').length, 1);
   assert.equal(compareRevision(next, text, 'original').removedCount, 1);
+});
+
+test('hybrid extraction fills omissions, respects uncertainty and rejects invented claims', () => {
+  const text = 'Build a website with search. Maybe include login. Use Stripe as a reference.';
+  const response = parseExtraction(text, JSON.stringify({ requirements: [
+    { category:'Deliverable', status:'confirmed', sourceQuote:'website', reason:'Named project' },
+    { category:'Features & Logic', status:'confirmed', sourceQuote:'login', reason:'Bare phrase' },
+    { category:'Timeline', status:'confirmed', sourceQuote:'10 July', reason:'Unsupported' },
+  ] }));
+  assert.equal(response.hybrid.reviewed, 3);
+  assert.ok(response.hybrid.added > 0);
+  assert.equal(response.rejectedQuoteCount, 1);
+  assert.equal(response.briefFields[2].value, 'search');
+  assert.ok(response.requirements.some(r => r.sourceQuote === 'login' && r.status === 'unclear'));
+  const reply = matchClientReply(response, 'Add a contact form.', 'test', [
+    {category:'Features & Logic', status:'confirmed', sourceQuote:'analytics', reason:'Unsupported'},
+  ]);
+  assert.deepEqual(reply.proposals.map(p => p.proposedQuote), ['contact form']);
+  assert.equal(reply.method, 'hybrid');
+});
+
+test('three turns preserve evidence, distinguish COD from Razorpay and allow undo', () => {
+  const start = audit('Build a website with online payments.');
+  assert.equal(start.questions[0].id, 'context-provider');
+  const a = acceptReply(start, 'Include Razorpay.', 'a');
+  assert.equal(a.replyEvidence![0].proposals[0].questionId, 'context-provider');
+  assert.ok(!a.questions.some(q => q.id === 'context-provider'));
+  const b = acceptReply(a, 'Add cash on delivery.', 'b');
+  assert.equal(b.questions.at(-1)?.priority, 'optional');
+  assert.match(b.replyEvidence![0].context!, /Razorpay/);
+  const d = acceptReply(b, 'Remove online payments.', 'c');
+  const conflict = d.conflicts![0];
+  const choices = {[conflict.key]: conflict.options.find(o => o.status === 'excluded')!.id};
+  const held = applyReplyEvidence({...d, choices}, d.replyEvidence!);
+  assert.equal(held.dependencies!.length, 1);
+  const edge = held.dependencies![0];
+  assert.equal(edge.child, 'Razorpay');
+  assert.ok(!canApply(held, compareRevision(held, 'Build a website.', 'approved')));
+  assert.equal(held.briefFields[2].value, 'cash on delivery');
+  assert.ok(held.briefFields[2].isUnresolved);
+  const kept = applyReplyEvidence({...held, dependencyChoices:{[edge.key]:'keep'}}, held.replyEvidence!);
+  assert.match(kept.briefFields[2].value, /Razorpay/);
+  const removed = applyReplyEvidence({...held, dependencyChoices:{[edge.key]:'drop'}}, held.replyEvidence!);
+  assert.doesNotMatch(formatHandoverReport(removed, removed.acceptanceChecks!), /Razorpay/);
+  assert.match(removed.briefFields[2].value, /cash on delivery/);
+  const restored = applyReplyEvidence(removed, b.replyEvidence!);
+  assert.equal(restored.dependencies!.length,0);
+  assert.equal(restored.briefFields[2].value,b.briefFields[2].value);
+  const review = inspectReview(restored);
+  assert.equal(review.verified,review.quoted);
+});
+
+test('a dependency in the original request can be reviewed without a client reply', () => {
+  const original = audit('No login. Include password reset. Done when password reset sends an email.');
+  const key = original.dependencies![0].key;
+  assert.equal(inspectReview(original).pending,1);
+  const keep = applyReplyEvidence({...original, dependencyChoices:{[key]:'keep'}}, []);
+  assert.equal(keep.briefFields[2].value, 'password reset');
+  assert.equal(keep.briefFields[2].isUnresolved,false);
+  const drop = applyReplyEvidence({...keep, dependencyChoices:{[key]:'drop'}}, []);
+  assert.ok(drop.briefFields[2].isUnresolved);
+  assert.ok(!drop.acceptanceChecks!.some(c => c.sourceQuote?.includes('password reset')));
+  assert.equal(inspectReview(applyReplyEvidence({...drop,dependencyChoices:{}},[])).pending,1);
+});
+
+test('answered workflow questions disappear and return when the answer is undone', () => {
+  const start = audit('Build a website with WhatsApp ordering and cash on delivery.');
+  const next = acceptReply(start, 'WhatsApp should open a chat. Cash on delivery only in Delhi.', 'order');
+  assert.equal(start.questions.filter(q => q.id.startsWith('context-')).length,2);
+  assert.equal(next.questions.filter(q => q.id.startsWith('context-')).length,0);
+  assert.equal(applyReplyEvidence(next,[]).questions.filter(q => q.id.startsWith('context-')).length,2);
+});
+
+test('consistency flags drafts even at full coverage and full test completion', () => {
+  const result = audit('Build a website. Pages: Home, Contact. Include search. No login. We will supply copy. Launch by 1 July 2027. Done when a search returns results.');
+  result.acceptanceChecks = generateAcceptanceChecks(result).map(c => ({...c,status:'passed'}));
+  assert.equal(readiness(result).percent,100);
+  assert.equal(draftNotice(result),'');
+  result.briefFields[2].value = 'login';
+  result.briefFields[2].editedByUser = true;
+  assert.ok(inspectReview(result).issues.some(i => i.tab === 'Project brief' && i.critical));
+  assert.match(formatExport(result).brief, /Draft ·/);
+  assert.match(formatHandoverReport(result,result.acceptanceChecks), /Draft ·/);
+  assert.doesNotMatch(formatHandoverReport(result,result.acceptanceChecks), /Ready for client sign-off/);
+  result.briefFields[2].value = 'Razorpay';
+  assert.equal(inspectReview(result).blocked,true);
+  result.briefFields[2].editedByUser = false;
+  result.acceptanceChecks[0].expectedResult = 'Check login';
+  assert.ok(inspectReview(result).issues.some(i => i.tab === 'Sign-off'));
+  result.originalRequest = 'changed';
+  assert.ok(inspectReview(result).issues.some(i => i.tab === 'Evidence' && i.critical));
+});
+
+test('a later uncertainty stays open until a related follow-up and returns on undo', () => {
+  const initial = audit('Build a website with search.');
+  const maybe = acceptReply(initial, 'Maybe include login.', 'tentative');
+  const unrelated = acceptReply(maybe, 'Add a contact form.', 'unrelated');
+  assert.ok(unrelated.briefFields[2].isUnresolved);
+  assert.ok(unrelated.questions.some(q => q.question.includes('login')));
+  const resolved = acceptReply(unrelated, 'Include login.', 'final');
+  assert.ok(!resolved.briefFields[2].isUnresolved);
+  assert.ok(!resolved.questions.some(q => q.linkedGap === 'Features'));
+  assert.ok(applyReplyEvidence(resolved, unrelated.replyEvidence!).briefFields[2].isUnresolved);
+});
+
+test('informal payment removal conflicts with earlier online payments', () => {
+  const earlier = audit('Please support online payments with Razorpay.');
+  const later = acceptReply(earlier, 'Ditch the payment stuff.', 'remove');
+  assert.equal(inspectReview(later).conflicts, 1);
+  const choice = later.conflicts![0];
+  const choices = { [choice.key]:choice.options.find(r => r.status === 'excluded')!.id };
+  const next = applyReplyEvidence({...later, choices}, later.replyEvidence!);
+  assert.equal(next.dependencies?.[0].child, 'Razorpay');
 });

@@ -35,6 +35,20 @@ Select **Round 3 walkthrough** to match a reply, accept answers, compare a revis
 2. **Scope comparison (`Scope diff` tab & `POST /api/compare`).** Compare the original request with a revised version to highlight **added**, **changed**, and **removed** requirements—explicitly flagging **deadline changes**—with verbatim source excerpts from both versions and one-click Markdown change-summary export.
 3. **Acceptance checks (`Sign-off` tab).** Turn Quote-Guard-confirmed deliverables (from both the original request and accepted client replies) into editable sign-off checks with concrete expected results. Mark each check **Passed**, **Failed**, or **Pending**, log issue notes, track sign-off progress, and export a shared **Handover & sign-off report** (`.md`, clipboard, or Print / PDF).
 
+### Check a changing requirement
+
+Start in local mode with “Build a website with online payments.” In **Client reply**, match and accept each of these messages separately.
+
+1. “Include Razorpay.” The question about the provider should disappear.
+2. “Add cash on delivery.” Check the optional question about delivery policy.
+3. “Remove online payments.” Select the removal in **Resolve conflicts**, then decide whether to keep Razorpay independently or remove it. Cash on delivery stays active either way.
+
+Open **Review checks** for the five readiness decisions, quote coverage, disputes and test progress. Select an issue to jump to its tab. Critical issues label exports as drafts and prevent a ready-for-sign-off status. Reviewers can still share a draft to resolve questions.
+
+Live audits combine provider suggestions with local matches before verifying evidence. Reply matching runs locally by default. **Also check with** sends the current reply to the selected provider through the server. Earlier conversation history stays in the browser. Provider failure falls back to local rules. Always review the proposed answers.
+
+See [the 100-case local benchmark](docs/benchmark.md) for the test inputs, metrics and limitations.
+
 ## How the review works
 
 - **Evidence.** Paste a message or import a TXT or Markdown file. The live preview uses local rules. Quote Guard checks each proposed quote against the original text, including case, and records its position. Unsupported quotes stay out of the brief.
@@ -91,6 +105,7 @@ npm run build
 npm --prefix server run build
 node --test server/tests/entrypoint.test.mjs
 npm run server:test
+npm --prefix server run benchmark
 ```
 
 [GitHub Actions](.github/workflows/verify.yml) runs these checks on pushes and pull requests. Tests cover quote matching, conflicting requirements, exports, API validation and provider errors. Simulated provider responses keep the suite independent of live credentials.

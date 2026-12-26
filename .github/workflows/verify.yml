@@ -27,3 +27,4 @@ jobs:
       - name: Check the compiled Vercel API
         run: node --test server/tests/entrypoint.test.mjs
       - run: npm run server:test
+      - run: npm --prefix server run benchmark

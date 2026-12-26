@@ -44,7 +44,7 @@ export interface BriefField {
 
 export interface ClientQuestion {
   id: string;
-  priority: 'high' | 'normal';
+  priority: 'high' | 'normal' | 'optional';
   question: string;
   linkedGap: string;
   selected: boolean;
@@ -90,6 +90,8 @@ export interface ClientReplyRecord {
   id: string;
   replyText: string;
   reviewedAt: string;
+  method?: 'hybrid' | 'local';
+  context?: string;
   revision?: { removedIds: string[]; decisions: ScopeDiffItem[] };
   proposals: ReplyProposal[];
 }
@@ -159,6 +161,9 @@ export type EngineMode =
 
 export interface AnalysisResult {
   projectTitle?: string;
+  dependencies?: { key: string; parent: string; child: string; id: string; decision?: 'keep' | 'drop' }[];
+  dependencyChoices?: Record<string, 'keep' | 'drop'>;
+  hybrid?: { added: number; reviewed: number };
   requestId: string;
   originalRequest: string;
   analyzedAt: string;

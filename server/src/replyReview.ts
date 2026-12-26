@@ -1,3 +1,5 @@
+import { dependencies, features, rankQuestions } from './intelligence.js';
+import { mergeCandidates } from './hybrid.js';
 import { reconcile, uniqueReplies } from './decisions.js';
 import { syncAcceptanceChecks } from './acceptance.js';
 import { categories, decisions, isOpen, labels, type Candidate } from './audit.js';
@@ -128,10 +130,12 @@ export function extractReplyCandidates(replyText: string): Candidate[] {
 export function matchClientReply(
   result: AnalysisResult,
   replyText: string,
-  replyId = 'reply-' + Date.now(),
+  replyId = 'reply-' + crypto.randomUUID(),
+  model?: Candidate[],
 ): ClientReplyRecord {
   const trimmed = replyText.trim();
-  const rawCandidates = extractReplyCandidates(trimmed);
+  const local = extractReplyCandidates(trimmed);
+  const rawCandidates = model ? mergeCandidates(trimmed, model, local).items : local;
   const classified = classifyExclusions(trimmed, rawCandidates);
 
   const items: RequirementItem[] = classified.map((item, i) => ({
@@ -170,7 +174,11 @@ export function matchClientReply(
     if (seenQuotes.has(dedupeKey)) continue;
     seenQuotes.add(dedupeKey);
 
-    const matchedQuestion = result.questions.find((q) => questionMatchesCategory(q, item.category));
+    const contextId = /\b(razorpay|stripe|paypal)\b/i.test(item.sourceQuote) ? 'context-provider'
+      : /\bwhatsapp\b/i.test(item.sourceQuote) ? 'context-whatsapp'
+      : /\bcash on delivery\b/i.test(item.sourceQuote) ? 'context-cod' : undefined;
+    const matchedQuestion = result.questions.find(q => q.id === contextId) ??
+      result.questions.find(q => !q.id.startsWith('context-') && questionMatchesCategory(q, item.category));
     const catIdx = categories.indexOf(item.category);
     const fallbackLabel = labels[catIdx] ?? item.category;
 
@@ -201,6 +209,9 @@ export function matchClientReply(
     id: replyId,
     replyText: trimmed,
     reviewedAt: new Date().toISOString(),
+    method: model ? 'hybrid' : 'local',
+    context: result.requirements.filter(r => r.status === 'confirmed' && r.guardVerified)
+      .map(r => r.sourceQuote).join(' · '),
     proposals,
   };
 }
@@ -251,15 +262,32 @@ export function applyReplyEvidence(
     }
   }
 
-  const { conflicts, retired, active } = reconcile(result, [...baseRequirements, ...acceptedItems], replyRecords);
+  const replay = reconcile(result, [...baseRequirements, ...acceptedItems], replyRecords);
+  const { conflicts } = replay;
+  const { requirements: active, retired, edges } = dependencies(replay.active, replay.retired, result.dependencyChoices);
   const live = new Set(active.filter(r => r.status === 'confirmed').map(r => r.id));
+  // Records are newest first. An older answer must never clear a later doubt.
+  const order = new Map(replyRecords.map((r, i) => [r.id, i]));
+  const sources = new Map(acceptedItems.map(item => [item.id, order.get(item.sourceReplyId!)!]));
   const updatedBase = active.map((orig) => {
-    if (orig.sourceOrigin === 'reply' || conflicts.some(c => !c.selected && c.options.some(o => o.id === orig.id))) return orig;
+    if (edges.some(e => !e.decision && e.id === orig.id) || conflicts.some(c => !c.selected && c.options.some(o => o.id === orig.id))) return orig;
     if (orig.status !== 'missing' && orig.status !== 'unclear') return orig;
-    const acceptedForCat = (acceptedByCategory.get(orig.category) ?? []).filter(
-      (p) => p.proposedStatus === 'confirmed' && live.has('reply-req-' + p.id),
-    );
-    if (!acceptedForCat.length) return orig;
+    const earlier = orig.sourceReplyId ? order.get(orig.sourceReplyId)! : Infinity;
+    const related = orig.category === 'Features & Logic' && orig.status === 'unclear'
+      ? features(orig.sourceQuote) : [];
+    const acceptedForCat = (acceptedByCategory.get(orig.category) ?? []).filter(p => {
+      const id = 'reply-req-' + p.id;
+      if (sources.get(id)! >= earlier) return false;
+      if (related.length && !related.some(n => features(p.proposedQuote).includes(n))) return false;
+      if (p.proposedStatus === 'excluded' && related.length)
+        return active.some(r => r.id === id && r.status === 'excluded');
+      return p.proposedStatus === 'confirmed' && live.has(id);
+    });
+    if (!acceptedForCat.length) {
+      const kept = edges.find(e => e.decision === 'keep' && live.has(e.id));
+      if (kept && orig.id === 'gap-2' && orig.status === 'missing') return { ...orig, resolvedByReplyId: kept.key };
+      return orig;
+    }
 
     if (
       orig.category === 'Pages & Scope' &&
@@ -331,15 +359,19 @@ export function applyReplyEvidence(
   for (const q of [...result.questions, ...(result.answeredQuestions ?? [])]) {
     const category = labelToCategory(q.linkedGap);
     const resolved = category && !q.editedByUser &&
-      group(category).some(item => item.resolvedByReplyId) && !group(category).some(isOpen);
+      !group(category).some(isOpen) &&
+      (group(category).some(item => item.resolvedByReplyId) || q.id.startsWith('reopen-q-') ||
+        (category === 'Features & Logic' && edges.some(e => e.decision)));
     (resolved ? answeredQuestions : questions).push(q);
   }
   for (const [i, field] of nextBriefFields.entries()) {
-    if (!field.isUnresolved || questions.some(q => q.linkedGap === field.label)) continue;
-    if (!retired.some(r => r.category === categories[i]) &&
+    if (!field.isUnresolved || questions.some(q => q.linkedGap === field.label && !q.id.startsWith('context-'))) continue;
+    const doubt = group(categories[i]).find(r => r.sourceOrigin === 'reply' && isOpen(r));
+    if (!doubt && !retired.some(r => r.category === categories[i]) &&
         !conflicts.some(c => c.options[0].category === categories[i])) continue;
     questions.push({ id: 'reopen-q-' + i, priority: 'high', linkedGap: field.label, selected: true,
-      question: 'Could you confirm the updated ' + field.label.toLowerCase() + ' for this version?' });
+      question: (doubt ? 'You mentioned “' + doubt.sourceQuote + '”. ' : '') +
+        'Could you confirm the updated ' + field.label.toLowerCase() + ' for this version?' });
   }
   questions.sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high'));
 
@@ -377,7 +409,7 @@ export function applyReplyEvidence(
 
   const next: AnalysisResult = {
     ...result,
-    conflicts, retired, originalEvidence,
+    conflicts, retired, originalEvidence, dependencies: edges,
     requirements: mergedRequirements,
     briefFields: nextBriefFields,
     checklist: nextChecklist,
@@ -386,5 +418,5 @@ export function applyReplyEvidence(
     replyEvidence: replyRecords,
   };
   next.acceptanceChecks = syncAcceptanceChecks(result.acceptanceChecks ?? [], next);
-  return next;
+  return rankQuestions(next);
 }

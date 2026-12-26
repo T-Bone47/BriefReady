@@ -22,7 +22,7 @@ export function compareRevision(result: AnalysisResult, text: string, baseline: 
 }
 
 export function canApply(result: AnalysisResult, diff: ScopeComparisonResult) {
-  return !diff.appliedAt && diff.baselineKey === baselineKey(result) &&
+  return !result.dependencies?.some(d => !d.decision) && !diff.appliedAt && diff.baselineKey === baselineKey(result) &&
     !result.conflicts?.some(c => !c.selected) &&
     (diff.baseline === 'approved' || !result.replyEvidence?.some(r => r.revision || r.proposals.some(p => p.decision === 'accepted')));
 }

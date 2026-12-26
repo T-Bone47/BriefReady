@@ -26,6 +26,7 @@ const patterns: [RequirementCategory, RegExp][] = [
     'Pages & Scope',
     /\b(?!(?:Use|Include|Add|Build|Create|No|Remove|Exclude)\s)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)*(?:(?:,[ \t]*(?:and[ \t]+)?|[ \t]+and[ \t]+)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)*)+[ \t]+(?:pages|screens|sections)\b/g,
   ],
+  ['Features & Logic', /\b(?:whatsapp (?:should |will |to )?(?:open|send)|cash on delivery (?:only )?(?:in|under|below|above|for orders))\s+[^.!?;\n]{2,90}/gi],
   ['Features & Logic', featureNames],
   [
     'Technical Constraint',
@@ -57,11 +58,17 @@ export function extractLocal(text: string): Candidate[] {
     for (const match of text.matchAll(pattern)) {
       const sourceQuote = match[0];
       // A domain suffix such as linear.app is not a requested deliverable.
-      if (category === 'Deliverable' && text[match.index! - 1] === '.') continue;
+      if (['Deliverable', 'Features & Logic'].includes(category) &&
+          (text[match.index! - 1] === '.' || /^\.[a-z]{2,}\b/i.test(text.slice(match.index! + sourceQuote.length)))) continue;
+      if (category === 'Deliverable' && sourceQuote.toLowerCase() === 'dashboard' &&
+          /account $/i.test(text.slice(0, match.index))) continue;
       if (
         items.some(
           (i) =>
             i.sourceQuote.toLowerCase() === sourceQuote.toLowerCase() ||
+            (category === 'Features & Logic' && i.category === category &&
+              i.sourceQuote.toLowerCase().startsWith(sourceQuote.toLowerCase() + ' ') &&
+              text.indexOf(i.sourceQuote) === match.index) ||
             (category === 'Timeline' && i.category === category && i.sourceQuote.endsWith(sourceQuote)),
         )
       )
@@ -109,6 +116,10 @@ export function extractLocal(text: string): Candidate[] {
       status: 'unclear',
       reason: 'The timing of content delivery is still open.',
     });
+  for (const match of text.matchAll(/\b(?:jaldi|jald se jald|fatafat|thoda premium|premium look)\b/gi)) {
+    items.push({ category: /premium/i.test(match[0]) ? 'Visual Direction' : 'Timeline',
+      status: 'unclear', sourceQuote: match[0], reason: 'Ask for a concrete reference or date.' });
+  }
   return items;
 }
 

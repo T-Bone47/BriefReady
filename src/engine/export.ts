@@ -1,3 +1,4 @@
+import { inspectReview, draftNotice } from '../../server/src/intelligence.js';
 import type {
   AcceptanceCheck,
   AnalysisResult,
@@ -40,6 +41,7 @@ export function formatExport(result: AnalysisResult) {
   );
   const brief = [
     '# Project brief — ' + reportName(result),
+    ...[draftNotice(result)].filter(Boolean),
     'Generated ' +
       result.analyzedAt.slice(0, 10) +
       ' · ' +
@@ -76,6 +78,7 @@ export function formatExport(result: AnalysisResult) {
     : '';
   const checklist = [
     '## Scope checklist',
+    ...[draftNotice(result)].filter(Boolean),
     ...result.checklist.map((c) => {
       const detail = taskDetail(result, c);
       return '- [' + (c.checked ? 'x' : ' ') + '] ' + c.label + (detail ? ' — ' + detail : '');
@@ -133,9 +136,12 @@ export function formatExport(result: AnalysisResult) {
 export function formatScopeComparisonExport(
   comparison: ScopeComparisonResult,
   requestId?: string,
+  result?: AnalysisResult,
 ): string {
   const header = [
     '# Scope change summary' + (requestId ? ' — ' + requestId : ''),
+    ...(comparison.appliedAt ? [] : ['Draft for review · changes have not been applied.']),
+    ...(result ? [draftNotice(result)].filter(Boolean) : []),
     `Compared ${comparison.comparedAt.slice(0, 10)} · Readiness: ${comparison.originalReadiness}% → ${comparison.revisedReadiness}%`,
     `Changes: ${comparison.addedCount} added · ${comparison.changedCount} changed · ${comparison.removedCount} removed · ${comparison.unchangedCount} unchanged` +
       (comparison.deadlineChanged ? ' · DEADLINE CHANGED' : ''),
@@ -205,9 +211,10 @@ export function formatHandoverReport(
   const sections: string[] = [
     [
       '# Handover & sign-off report — ' + reportName(result),
+    ...[draftNotice(result)].filter(Boolean),
       `Reference: ${result.requestId} · Generated ${new Date().toISOString().slice(0, 10)}`,
       `Sign-off progress: ${stats.passed} of ${stats.total} passed (${stats.percent}%) · ${stats.failed} failed · ${stats.pending} pending`,
-      stats.readyForSignOff && !result.conflicts?.some(c => !c.selected)
+      stats.readyForSignOff && !inspectReview(result).blocked
         ? 'Status: Ready for client sign-off.'
         : 'Status: Outstanding items remain before final sign-off.',
     ].join('\n'),

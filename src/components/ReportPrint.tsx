@@ -1,3 +1,4 @@
+import { inspectReview, draftNotice } from '../../server/src/intelligence.js';
 import { useRef, useState } from 'react';
 import { Printer, X } from 'lucide-react';
 import type { AnalysisResult } from '../types/brief';
@@ -55,6 +56,7 @@ export function PrintOptions({
             Includes the brief, exclusions, open decisions, selected questions and checklist. Reviewer
             notes stay private in this PDF.
           </p>
+          {draftNotice(result) && <p><b>{draftNotice(result)}</b> See Review checks for details.</p>}
           <label className="appendix-toggle">
             <input
               type="checkbox"
@@ -104,6 +106,7 @@ export function ReportPrint({ result, includeEvidence }: Props) {
         <span>Project brief &nbsp; / &nbsp; {date}</span>
       </div>
       <h1>{reportName(result)}</h1>
+    {draftNotice(result) && <p><strong>{draftNotice(result)}</strong></p>}
       <div className="print-summary">
         <strong>{percent}%</strong>
         <div>
@@ -221,9 +224,10 @@ export function HandoverPrint({ result }: { result: AnalysisResult }) {
       <span>Handover / {result.requestId} · {new Date().toLocaleDateString('en-GB')}</span>
     </div>
     <h1>{reportName(result)}</h1>
+    {draftNotice(result) && <p><strong>{draftNotice(result)}</strong></p>}
     <div className="print-summary">
       <strong>{stats.percent}%</strong>
-      <div><b>{stats.readyForSignOff && !result.conflicts?.some(c => !c.selected) ? 'Ready for client sign-off' : 'Handover review · open items remain'}</b>
+      <div><b>{stats.readyForSignOff && !inspectReview(result).blocked ? 'Ready for client sign-off' : 'Handover review · open items remain'}</b>
         <p>{stats.passed} passed · {stats.failed} failed · {stats.pending} pending</p>
       </div>
     </div>

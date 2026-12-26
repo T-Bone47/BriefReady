@@ -81,7 +81,7 @@ export function ScopeComparePanel({
 
   function downloadDiff() {
     if (!comparison) return;
-    const md = formatScopeComparisonExport(comparison, result.requestId);
+    const md = formatScopeComparisonExport(comparison, result.requestId, result);
     const anchor = document.createElement('a');
     anchor.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
     anchor.download = `BriefReady-ScopeDiff-${result.requestId}.md`;
@@ -195,7 +195,7 @@ export function ScopeComparePanel({
               <button
                 type="button"
                 className="secondary"
-                onClick={() => copy(formatScopeComparisonExport(comparison, result.requestId))}
+                onClick={() => copy(formatScopeComparisonExport(comparison, result.requestId, result))}
               >
                 <Copy size={15} />
                 Copy summary
@@ -222,7 +222,7 @@ export function ScopeComparePanel({
                 <button className="primary" disabled={pending > 0} onClick={() => onApply(comparison)}>
                   {approved ? 'Apply approved changes' : 'Record decisions'}
                 </button>
-              </> : <p>Read-only snapshot. Resolve any conflicting replies and compare with approved scope to make decisions.</p>}
+              </> : <p>Read-only snapshot. Resolve conflicts and dependencies in Client reply, then compare with approved scope.</p>}
           </section>}
           {comparison.deadlineChanged && (
             <div className="r3-deadline-alert" role="alert">
