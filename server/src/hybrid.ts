@@ -1,8 +1,11 @@
 import type { Candidate } from './audit.js';
+import { unchangedBudget } from './changes.js';
 
 // A second extractor may fill omissions, but cannot turn an uncertain match into a commitment.
 export function mergeCandidates(text: string, model: Candidate[], local: Candidate[]) {
-  const items = model.map(c => ({ ...c }));
+  // "Same budget" refers to the agreed amount and must never compete with it.
+  const items = model.filter(c => !(c.category === 'Budget' && text.includes(c.sourceQuote) &&
+    unchangedBudget(c.sourceQuote))).map(c => ({ ...c }));
   let added = 0;
   for (const fact of local) {
     if (!fact.sourceQuote || !text.includes(fact.sourceQuote)) continue;

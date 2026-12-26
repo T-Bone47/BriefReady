@@ -491,3 +491,60 @@ test('portable copies preserve revision history and reject damaged or sensitive 
   assert.throws(() => readArchive('not JSON'));
   assert.throws(() => readArchive(' '.repeat(5*1024*1024+1)));
 });
+
+test('a live reply that says same budget keeps the existing amount and raises only the login conflict', () => {
+  const original = audit('Use Razorpay and login. Budget ₹50,000. Launch by 15 January 2027.');
+  const text = 'Replace Razorpay with Stripe, remove login, add an admin dashboard and bring the deadline forward by five days. Same budget.';
+  const model = [
+    ['Features & Logic','Replace Razorpay with Stripe'],
+    ['Features & Logic','add an admin dashboard'],
+    ['Timeline','bring the deadline forward by five days'],
+    ['Budget','Same budget'],
+  ].map(([category,sourceQuote]) => ({category,sourceQuote,status:'confirmed',reason:'Quoted in reply'}));
+  const live = parseExtraction(text, JSON.stringify({requirements:model}));
+  const record = matchClientReply(original,text,'hybrid',live.requirements
+    .filter(r => r.guardVerified && r.span && r.sourceQuote)
+    .map(r => ({category:r.category,status:r.status,sourceQuote:r.sourceQuote!,reason:r.reason})));
+  record.proposals.forEach(p => p.decision = 'accepted');
+  const next = applyReplyEvidence(original,[record]);
+  assert.equal(next.briefFields[8].value,'₹50,000');
+  assert.equal(next.conflicts?.length,1);
+  assert.equal(next.conflicts![0].options[0].category,'Features & Logic');
+  assert.match(next.briefFields[5].value,/2027-01-10/);
+  assert.match(next.briefFields[2].value,/Stripe/);
+  assert.doesNotMatch(next.briefFields[2].value,/Razorpay/);
+  assert.ok(record.impact?.some(s => s.includes('Budget unchanged')));
+});
+
+test('conditional replacements and approximate deadline changes cannot silently alter scope', () => {
+  const original = audit('Include Razorpay. Launch by 28 February 2028.');
+  for (const text of [
+    'If the pilot succeeds, replace Razorpay with Stripe.',
+    'Don’t replace Razorpay with PayPal.',
+    'Move the deadline back by 2 days, or maybe 3.',
+    'Push the launch back by one or two weeks.',
+    'Push the launch back by 3–5 days.',
+    'If approved, move the launch 1 week earlier.',
+    'Delay launch by around two weeks.',
+    'Move the deadline back by 10 business days.',
+    'Delay the launch by 0 days.',
+  ]) {
+    const result = acceptReply(original,text,'check');
+    assert.ok(result.replyEvidence![0].unmatched?.length,text);
+    assert.equal(result.briefFields[2].value,'Razorpay',text);
+    assert.equal(result.briefFields[5].value,'by 28 February 2028',text);
+    assert.ok(inspectReview(result).issues.some(i => i.message.includes('unmatched')),text);
+  }
+});
+
+test('budget ranges stay open and decimal amounts stay intact', () => {
+  const original = audit('Build a landing page.');
+  for (const text of ['Budget is ₹50,000–₹60,000.', 'The budget is between $400 and $800.']) {
+    const result = acceptReply(original,text,'range');
+    assert.equal(result.briefFields[8].sourceHint,undefined);
+    assert.ok(result.briefFields[8].isUnresolved);
+  }
+  const next = acceptReply(original,'Change the budget to USD 1,200.50.','price');
+  assert.equal(next.briefFields[8].value,'USD 1,200.50');
+  assert.equal(next.replyEvidence![0].unmatched,undefined);
+});
