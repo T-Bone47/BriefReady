@@ -9,7 +9,7 @@ import {
   ChevronDown,
   ArrowUpRight,
 } from 'lucide-react';
-import { sourceSegments } from '../engine/segments';
+import { replySegments, sourceSegments } from '../engine/segments';
 import type { AnalysisResult } from '../types/brief';
 import { readiness } from '../../server/src/audit';
 
@@ -117,6 +117,38 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
           <ChevronDown size={16} />
         </button>
       )}
+      {(result.replyEvidence ?? []).some((rec) =>
+        rec.proposals.some((p) => p.decision === 'accepted'),
+      ) && (
+        <div className="reply-evidence-box">
+          <h3>Follow-up evidence</h3>
+          {(result.replyEvidence ?? [])
+            .filter((rec) => rec.proposals.some((p) => p.decision === 'accepted'))
+            .map((rec) => (
+              <div key={rec.id} className="reply-evidence-text">
+                <small>{rec.revision ? 'Revision' : 'Reply'} · Active quotes highlighted</small>
+                <p>
+                  {replySegments({ ...rec, proposals: rec.proposals.filter(p =>
+                    result.requirements.some(r => r.id === 'reply-req-' + p.id)) }, true).map((seg, i) =>
+                    typeof seg === 'string' ? (
+                      seg
+                    ) : (
+                      <button
+                        key={seg.id + '-' + i}
+                        type="button"
+                        className={seg.proposedStatus}
+                        onClick={() => select('reply-req-' + seg.id)}
+                        title={`Accepted from client reply · ${seg.linkedGap}`}
+                      >
+                        {seg.proposedQuote}
+                      </button>
+                    ),
+                  )}
+                </p>
+              </div>
+            ))}
+        </div>
+      )}
       <div className={inspected ? 'inspector' : 'inspector empty'}>
         <h3>Evidence span inspector</h3>
         {inspected ? (
@@ -127,7 +159,8 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
               </b>
               {inspected.span && (
                 <span>
-                  Chars {inspected.span.start + 1}–{inspected.span.end}
+                  {inspected.sourceOrigin === 'reply' ? 'Reply chars ' : 'Chars '}
+                  {inspected.span.start + 1}–{inspected.span.end}
                 </span>
               )}
             </div>
@@ -205,8 +238,7 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
             </button>
           ))}
           <small>
-            Each confirmed decision in the original request counts for 20%. Edits and checklist ticks do
-            not affect this score.
+            Each confirmed decision verified in the original request or an accepted client reply counts for 20%. Manual edits and checklist ticks do not inflate this score.
           </small>
         </div>
       </div>

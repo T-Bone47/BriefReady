@@ -1,8 +1,10 @@
+import { inspectReview, draftNotice } from '../../server/src/intelligence.js';
 import { useRef, useState } from 'react';
 import { Printer, X } from 'lucide-react';
 import type { AnalysisResult } from '../types/brief';
 import { readiness } from '../../server/src/audit';
 import { taskDetail, reportName, exclusions } from '../engine/export';
+import { acceptanceSummary } from '../../server/src/acceptance';
 
 interface Props {
   result: AnalysisResult;
@@ -54,6 +56,7 @@ export function PrintOptions({
             Includes the brief, exclusions, open decisions, selected questions and checklist. Reviewer
             notes stay private in this PDF.
           </p>
+          {draftNotice(result) && <p><b>{draftNotice(result)}</b> See Review checks for details.</p>}
           <label className="appendix-toggle">
             <input
               type="checkbox"
@@ -103,11 +106,12 @@ export function ReportPrint({ result, includeEvidence }: Props) {
         <span>Project brief &nbsp; / &nbsp; {date}</span>
       </div>
       <h1>{reportName(result)}</h1>
+    {draftNotice(result) && <p><strong>{draftNotice(result)}</strong></p>}
       <div className="print-summary">
         <strong>{percent}%</strong>
         <div>
           <b>
-            {settled} of {rows.length} kickoff decisions confirmed in the original request
+            {settled} of {rows.length} kickoff decisions confirmed by verified evidence
           </b>
           <p>{recommendation}</p>
         </div>
@@ -130,7 +134,7 @@ export function ReportPrint({ result, includeEvidence }: Props) {
       )}
       {open.length > 0 && (
         <>
-          <h2>Open decisions in the original request</h2>
+          <h2>Open decisions</h2>
           <p>{open.map((b) => b.label).join('  ·  ')}</p>
         </>
       )}
@@ -156,6 +160,23 @@ export function ReportPrint({ result, includeEvidence }: Props) {
           ))}
         </>
       )}
+      {(result.acceptanceChecks?.length ?? 0) > 0 && (
+        <>
+          <h2>Acceptance &amp; sign-off checks</h2>
+          <p>
+            {acceptanceSummary(result.acceptanceChecks!).passed} of{' '}
+            {result.acceptanceChecks!.length} passed ·{' '}
+            {acceptanceSummary(result.acceptanceChecks!).failed} failed ·{' '}
+            {acceptanceSummary(result.acceptanceChecks!).pending} pending
+          </p>
+          {result.acceptanceChecks!.map((c) => (
+            <p key={c.id}>
+              <b>[{c.status.toUpperCase()}]</b> {c.deliverable} — {c.expectedResult}
+
+            </p>
+          ))}
+        </>
+      )}
       {includeEvidence && (
         <div className="print-appendix">
           <div className="print-head">
@@ -164,6 +185,20 @@ export function ReportPrint({ result, includeEvidence }: Props) {
           </div>
           <h2>Original request</h2>
           <p>{result.originalRequest}</p>
+          {(result.replyEvidence ?? []).some((rec) =>
+            rec.proposals.some((p) => p.decision === 'accepted'),
+          ) && (
+            <>
+              <h2>Follow-up history · includes earlier instructions</h2>
+              {(result.replyEvidence ?? [])
+                .filter((rec) => rec.proposals.some((p) => p.decision === 'accepted'))
+                .map((rec, i) => (
+                  <p key={rec.id}>
+                    <b>{rec.revision ? 'Revision' : 'Reply'} #{i + 1}</b> {rec.replyText}
+                  </p>
+                ))}
+            </>
+          )}
           <h2>Source evidence</h2>
           {result.requirements
             .filter((r) => r.guardVerified && r.span)
@@ -177,4 +212,44 @@ export function ReportPrint({ result, includeEvidence }: Props) {
       )}
     </section>
   );
+}
+
+export function HandoverPrint({ result }: { result: AnalysisResult }) {
+  const checks = result.acceptanceChecks ?? [];
+  const stats = acceptanceSummary(checks);
+  const outside = exclusions(result);
+  return <section className="printout handover">
+    <div className="print-head">
+      <b><img src="/logo.svg" alt="" />BriefReady</b>
+      <span>Handover / {result.requestId} · {new Date().toLocaleDateString('en-GB')}</span>
+    </div>
+    <h1>{reportName(result)}</h1>
+    {draftNotice(result) && <p><strong>{draftNotice(result)}</strong></p>}
+    <div className="print-summary">
+      <strong>{stats.percent}%</strong>
+      <div><b>{stats.readyForSignOff && !inspectReview(result).blocked ? 'Ready for client sign-off' : 'Handover review · open items remain'}</b>
+        <p>{stats.passed} passed · {stats.failed} failed · {stats.pending} pending</p>
+      </div>
+    </div>
+    {(['failed', 'pending', 'passed'] as const).map(status => {
+      const group = checks.filter(check => check.status === status);
+      if (!group.length) return null;
+      return <div key={status}>
+        <h2>{status === 'failed' ? 'Issues to resolve' : status === 'pending' ? 'Awaiting verification' : 'Verified deliverables'}</h2>
+        {group.map(check => <div key={check.id} className="handover-entry">
+          <b>{status.toUpperCase()} · {check.deliverable}</b>
+          <p>{check.expectedResult}</p>
+          {check.notes.trim() && <p><strong>{status === 'failed' ? 'Issue' : 'Note'}</strong> · {check.notes}</p>}
+        </div>)}
+      </div>;
+    })}
+    {result.conflicts?.some(c => !c.selected) && <p>Resolve conflicting instructions before sign-off.</p>}
+    {outside.length > 0 && <><h2>Outside the agreed scope</h2>
+      {outside.map(r => <p key={r.id}>“{r.sourceQuote}”</p>)}</>}
+    <div className="handover-entry">
+      <h2>Client review</h2>
+      <p>Reviewed by ______________________     Date _________________</p>
+      <p>Decision and follow-up ______________________________________</p>
+    </div>
+  </section>;
 }

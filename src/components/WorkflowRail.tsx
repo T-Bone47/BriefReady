@@ -1,10 +1,10 @@
 const steps = [
   'Paste request',
-  'Extract details',
-  'Quote Guard',
+  'Evidence audit',
   'Project brief',
-  'Ranked questions',
-  'Edit & copy',
+  'Client reply',
+  'Scope diff',
+  'Sign-off',
 ];
 export function WorkflowRail({ step }: { step: number }) {
   return (

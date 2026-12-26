@@ -6,7 +6,7 @@ BriefReady helps freelancers and small teams turn a client message into a projec
 
 ## Try the demo
 
-Open the app and select **Try interactive demo**. The four-step walkthrough runs in your browser without an account or API key. Select **Inspect** to see why Quote Guard rejects a fabricated Stripe requirement. Exit the demo to return to your draft.
+Open the app and select **Try interactive demo**. The seven-step walkthrough runs in your browser without an account or API key. Select **Inspect** to see why Quote Guard rejects a fabricated Stripe requirement. Exit the demo to return to your draft.
 
 For a hands-on review, choose **Always use local analysis in this tab** under **Privacy & settings**, then select **Website redesign** and **Run evidence audit**.
 
@@ -20,14 +20,69 @@ For a hands-on review, choose **Always use local analysis in this tab** under **
 
 Select **modern** to highlight the original wording. Edit a field in **Project brief**, choose which questions to ask, then preview and copy the client message. You control what gets shared.
 
+
+## Round 3 improvements
+
+[Run the end-to-end review and view the architecture diagram](docs/final-review.md)
+
+When accepted replies disagree about a deadline or a supported feature, **Resolve conflicts** shows the competing quotes. Choose which applies or undo the choice. **Trace requirements to sign-off** connects current and retired evidence with the active checks.
+
+In **Scope diff**, compare a complete revision against the original request or approved evidence. After replies change the scope, use the approved baseline for decisions. Approve or reject individual changes and apply the reviewed set. The change request PDF records the proposal and internal decisions. Client authorization is a separate step.
+
+Select **Round 3 walkthrough** to match a reply, accept answers, compare a revised request and try sample sign-off results. This separate three-step tour runs locally and leaves your input intact.
+
+1. **Client reply review (`Client reply` tab).** Paste a client’s follow-up message and match exact Quote-Guard-verified quotes to open questions. Accept or reject each proposed answer individually. Accepted answers update the editable brief, recalculate the kickoff readiness score, sync new deliverables into Sign-off checks, and keep both the original request and client reply visible as evidence.
+2. **Scope comparison (`Scope diff` tab & `POST /api/compare`).** Compare the original request with a revised version to highlight **added**, **changed**, and **removed** requirements—explicitly flagging **deadline changes**—with verbatim source excerpts from both versions and one-click Markdown change-summary export.
+3. **Acceptance checks (`Sign-off` tab).** Turn Quote-Guard-confirmed deliverables (from both the original request and accepted client replies) into editable sign-off checks with concrete expected results. Mark each check **Passed**, **Failed**, or **Pending**, log issue notes, track sign-off progress, and export a shared **Handover & sign-off report** (`.md`, clipboard, or Print / PDF).
+
+### Check a changing requirement
+
+Start in local mode with “Build a website with online payments.” In **Client reply**, match and accept each of these messages separately.
+
+1. “Include Razorpay.” The question about the provider should disappear.
+2. “Add cash on delivery.” Check the optional question about delivery policy.
+3. “Remove online payments.” Select the removal in **Resolve conflicts**, then decide whether to keep Razorpay independently or remove it. Cash on delivery stays active either way.
+
+Open **Review checks** for the five readiness decisions, quote coverage, disputes and test progress. Select an issue to jump to its tab. Critical issues label exports as drafts and prevent a ready-for-sign-off status. Reviewers can still share a draft to resolve questions.
+
+Live audits combine provider suggestions with local matches before verifying evidence. Reply matching runs locally by default. **Also check with** sends the current reply to the selected provider through the server. Earlier conversation history stays in the browser. Provider failure falls back to local rules. Always review the proposed answers.
+
+### Test a change request
+
+Start with “Build an e-commerce website with Razorpay and login. Budget ₹50,000. Launch by 15 January 2027.”
+
+Paste this follow-up in **Client reply** and match the quotes.
+
+> Replace Razorpay with Stripe, remove login, add an admin dashboard and bring the deadline forward by five days. Same budget.
+
+1. Check the proposed swap and calculated launch date of 10 January 2027. Accept the changes and choose the login exclusion when prompted.
+2. Review the additional dashboard work against the unchanged budget and earlier launch. The app flags the trade-off and leaves pricing decisions to you.
+3. Try “Remove it for now.” Confirm the target with the client and select a feature before accepting. Undo the answer to restore it.
+4. Try “Budget is now ₹30,000.” Choose the agreed amount. Explicit terms such as “40% upfront and 60% on delivery” appear separately under Payment schedule.
+5. Check unmatched wording before handover. An unresolved instruction keeps the report in draft. Acknowledging the warning records your review without adding evidence.
+
+Relative dates require a single, complete confirmed date and an explicit direction and number of calendar days or weeks. Calculations are labeled separately from client quotes. Check business days, implied references, unfamiliar currencies and indirect requests manually. Scope risk indicators are prompts for review and cannot estimate the cost of an addition.
+
+See [the 150-case local benchmark](docs/benchmark.md) for the test inputs, metrics and limitations.
+
 ## How the review works
 
 - **Evidence.** Paste a message or import a TXT or Markdown file. The live preview uses local rules. Quote Guard checks each proposed quote against the original text, including case, and records its position. Unsupported quotes stay out of the brief.
 - **Exclusions.** Try **Bakery catalog** to see why “No checkout or online payments” keeps both features out of scope. Other examples cover competing dates, changes of mind and unclear ownership.
-- **Readiness.** Each of the five kickoff decisions contributes 20% when the original request fully supports it. Partial or conflicting answers earn no credit. Edits and checklist progress leave the evidence score unchanged.
+- **Readiness.** Each of the five kickoff decisions contributes 20% when the request or accepted replies fully support it. Partial or conflicting answers earn no credit. Edits and checklist progress leave the evidence score unchanged.
 - **Exports.** **Print / PDF** lets you add a title and optionally include the request and matched quotes. It omits reviewer notes. **Copy report** and **Markdown** include the original text and notes. Review them before sharing.
 
-> **Save your work before refreshing.** Reports live in memory. Download Markdown or use your browser’s **Save as PDF** option to keep a copy.
+### Transfer a project
+
+Use **Export project** in the report, then **Projects → Import project** on another browser. A versioned JSON file preserves the request, replies, current drafts, decisions, edits, comparison versions, checks and private notes. Each import opens a new copy with autosave off. Files are limited to 5 MB.
+
+The file is unencrypted. It excludes provider settings and keys and checks for common credential patterns, but any pasted information can be sensitive. Inspect the text before sharing. Import only trusted files. Validation checks structure and evidence spans and does not authenticate the author.
+
+### Resume a review
+
+Select **Enable autosave** in a report to keep the review, client replies, compared versions and sign-off notes in this browser. Use **Projects** on the home screen to reopen or delete it. Disabling autosave leaves the last saved copy intact. Storage is unencrypted and specific to this browser and site. Avoid shared devices. Without autosave, export before leaving.
+
+**Scope diff** lists compared versions in a timeline against the original request. Editing an unreviewed revision hides previous results. Risk flags highlight changes to effort, timing and missing commitments. Use these prompts to guide a manual estimate. **Sign-off → Handover PDF** includes issue notes. Choose Save as PDF in the browser print dialog.
 
 ## Local setup
 
@@ -35,6 +90,7 @@ Use Node.js 22.12 or later and npm. From the repository root, run
 
 ```sh
 npm ci
+npm --prefix server ci
 npm run dev
 ```
 
@@ -42,7 +98,7 @@ Open [localhost:5173](http://localhost:5173). Local analysis works without a bac
 
 ### Enable Gemini
 
-1. In a second terminal at the repository root, run `npm --prefix server ci`.
+1. Open a second terminal at the repository root. Both dependency sets should already be installed.
 2. If `server/.env` does not exist, copy `server/.env.example` to `server/.env`.
 3. Create a key in [Google AI Studio](https://aistudio.google.com/apikey) and set `GEMINI_API_KEY` in `server/.env`. Keep secrets out of Git and all `VITE_*` variables.
 4. Run `npm run server:dev`. Restart the server after changing its environment file.
@@ -72,6 +128,7 @@ npm run build
 npm --prefix server run build
 node --test server/tests/entrypoint.test.mjs
 npm run server:test
+npm --prefix server run benchmark
 ```
 
 [GitHub Actions](.github/workflows/verify.yml) runs these checks on pushes and pull requests. Tests cover quote matching, conflicting requirements, exports, API validation and provider errors. Simulated provider responses keep the suite independent of live credentials.
@@ -85,6 +142,7 @@ Express rejects disallowed origins, caps JSON bodies at 20 KB and disables cachi
 | `GET /api/health` | Returns `{ status: "ok", service: "briefready-api", geminiConfigured }` |
 | `POST /api/analyze` | Runs server-side Gemini extraction when `GEMINI_API_KEY` is set, or deterministic local rules otherwise |
 | `POST /api/personal` | Runs an audit with a caller-supplied provider key via `X-Provider`, `X-Provider-Key` and `X-Model` headers (`gemini`, `anthropic`, `groq`, `openai`) |
+| `POST /api/compare` | Compares `originalText` and `revisedText` with local rules |
 | `POST /api/test-key` | Tests connectivity for a caller-supplied provider, model and key |
 
 ## Environment variables

@@ -61,3 +61,37 @@ export const samples = [
     text: 'Build a company website. The final website must have Home, About, Services and Contact pages. Use React. We will provide the logo and written content.',
   },
 ];
+
+export const sampleReplies: Record<string, string> = {
+  'Build a modern website quickly.':
+    'Pages: Home, Services, About, and Contact. Include a contact form and booking system. Visual references: like linear.app and stripe.com. We will provide final copy and images. Launch date is 20 June 2027. Done when the contact form delivers emails and passes mobile checks.',
+  'Create a 5-page portfolio site in React by 15 January. I will provide images.':
+    'Pages: Home, Projects, Case Study, About, and Contact. Include a contact form. We will provide written copy too. Done when all five pages pass desktop and mobile checks.',
+  'Hey team, we need a sleek e-commerce landing page and shop catalog for our coffee roastery ASAP. Must work smoothly on mobile and include a wholesale inquiry form. Keep checkout super simple, and we can figure out the product photos and launch copy later.':
+    'Pages: Home, Shop, Wholesale, and About. Our team will supply product photos and written copy. Launch date is 10 July 2027. No user accounts or subscriptions. Done when wholesale inquiries arrive in our inbox and checkout works on mobile.',
+};
+
+export const defaultSampleReply =
+  'Pages: Home, Services, and Contact. Include a contact form. We will provide written copy and images. Launch date is 25 June 2027. Done when every page loads cleanly on mobile and the contact form sends an email.';
+
+export const sampleRevisions: Record<string, string> = {
+  'Build a modern website quickly.':
+    'Build a company website in React. Pages: Home, Services, Portfolio, and Contact. Include a contact form and blog section. No checkout or user accounts. We will provide copy and images. Launch date is 30 June 2027.',
+  'Create a 5-page portfolio site in React by 15 January. I will provide images.':
+    'Create a 7-page portfolio site in Next.js by 28 January. Include a contact form and blog section. No login. I will provide images and written copy.',
+  'Build a website for our bakery. Pages: Home, Menu, Contact. Include a contact form. No checkout or online payments. We will supply photos and copy.':
+    'Build a website for our bakery. Pages: Home, Menu, Catering, Contact. Include a contact form and booking form. No online payments. We will supply photos and copy. Launch date is 18 July 2027.',
+};
+
+export function getSampleReply(originalRequest: string): string {
+  return sampleReplies[originalRequest.trim()] ?? defaultSampleReply;
+}
+
+export function getSampleRevision(originalRequest: string): string {
+  const exact = sampleRevisions[originalRequest.trim()];
+  if (exact) return exact;
+  return (
+    originalRequest.trim() +
+    ' Update: also include a blog section and booking form. No login. Revised launch date is 30 July 2027.'
+  );
+}

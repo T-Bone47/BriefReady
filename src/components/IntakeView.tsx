@@ -30,7 +30,7 @@ import { categories, labels } from '../../server/src/audit';
 
 interface Props {
   provider: string;
-  startTour: () => void;
+  startTour: (round3?: boolean) => void;
   received: boolean;
   text: string;
   change: (s: string) => void;
@@ -143,9 +143,12 @@ export function IntakeView({
           <p>
             See what’s agreed, what’s missing and what to ask next. Trace every confirmed detail back to
             the client’s words.{' '}
-            <button className="try-demo" disabled={loading} onClick={startTour}>
+            <button className="try-demo" disabled={loading} onClick={() => startTour()}>
               <CirclePlay size={16} />
               Try interactive demo
+            </button>{' '}
+            <button className="try-demo fast-tour" disabled={loading} onClick={() => startTour(true)}>
+              <CirclePlay size={16} /> Round 3 walkthrough
             </button>
           </p>
         </div>

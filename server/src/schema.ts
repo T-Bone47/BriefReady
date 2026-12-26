@@ -9,6 +9,19 @@ export const AnalyzeInputSchema = z.object({
     .max(3000, 'Limit the request to 3,000 characters.'),
 });
 
+export const CompareInputSchema = z.object({
+  originalText: z
+    .string()
+    .trim()
+    .min(10, 'Original request must be at least 10 characters.')
+    .max(3000, 'Limit the original request to 3,000 characters.'),
+  revisedText: z
+    .string()
+    .trim()
+    .min(10, 'Revised request must be at least 10 characters.')
+    .max(3000, 'Limit the revised request to 3,000 characters.'),
+});
+
 export const ExtractionSchema = z.object({
   requirements: z
     .array(

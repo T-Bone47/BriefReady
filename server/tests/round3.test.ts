@@ -1,0 +1,550 @@
+import { readArchive, writeArchive } from '../src/archive.js';
+import { parseExtraction } from '../src/gemini.js';
+import { inspectReview, draftNotice } from '../src/intelligence.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createApp } from '../src/app.js';
+import { readiness } from '../src/audit.js';
+import { runDeterministicServerAudit as audit } from '../src/deterministicFallback.js';
+import { applyReplyEvidence, matchClientReply } from '../src/replyReview.js';
+import { applyRevision, compareRevision, canApply } from '../src/revisions.js';
+import { compareScopes, scopeRisks } from '../src/scopeCompare.js';
+import {
+  acceptanceSummary,
+  generateAcceptanceChecks,
+  syncAcceptanceChecks,
+} from '../src/acceptance.js';
+import {
+  formatExport,
+  formatHandoverReport,
+  formatScopeComparisonExport,
+} from '../../src/engine/export.js';
+
+// =========================================================
+// Improvement 1 — Client reply review
+// =========================================================
+test('Improvement 1: matches exact quotes from client reply and updates brief + readiness on accept/reject', () => {
+  const original = audit('Build a modern website quickly.');
+  const initialReadiness = readiness(original);
+  assert.equal(initialReadiness.percent, 0);
+
+  const replyText =
+    'Pages: Home, Services, and Contact. Include a contact form. We will provide final copy and images. Launch date is 20 June 2027. Done when the contact form sends an email.';
+
+  const record = matchClientReply(original, replyText, 'reply-1');
+  assert.ok(record.proposals.length >= 4, 'Should match multiple verified answers from client reply');
+
+  // Every proposed quote must be an exact substring at its reported character span
+  for (const p of record.proposals) {
+    assert.equal(replyText.slice(p.span.start, p.span.end), p.proposedQuote);
+    assert.equal(p.decision, 'pending');
+  }
+
+  // Rejecting one proposal and accepting the rest
+  const deadlineProposal = record.proposals.find((p) => p.category === 'Timeline');
+  assert.ok(deadlineProposal, 'Should extract launch date from client reply');
+
+  const updatedRecord = {
+    ...record,
+    proposals: record.proposals.map((p) =>
+      p.id === deadlineProposal.id
+        ? { ...p, decision: 'rejected' as const }
+        : { ...p, decision: 'accepted' as const },
+    ),
+  };
+
+  const reconciled = applyReplyEvidence(original, [updatedRecord]);
+  const nextReadiness = readiness(reconciled);
+
+  assert.ok(
+    nextReadiness.percent > initialReadiness.percent,
+    'Readiness must increase after accepting verified reply answers',
+  );
+  // Original request text and original reply record are both preserved
+  assert.equal(reconciled.originalRequest, 'Build a modern website quickly.');
+  assert.equal(reconciled.replyEvidence?.length, 1);
+  assert.equal(reconciled.replyEvidence?.[0].replyText, replyText);
+
+  // Rejected deadline must stay unresolved in the brief
+  assert.equal(reconciled.briefFields[5].isUnresolved, true);
+  assert.equal(reconciled.briefFields[5].value, 'To be confirmed');
+
+  // Accepted pages and contact form update the brief
+  assert.match(reconciled.briefFields[1].value, /Home, Services, and Contact/);
+  assert.match(reconciled.briefFields[2].value, /contact form/i);
+
+  // Accepting the deadline now recalculates readiness to 100%
+  const allAccepted = {
+    ...record,
+    proposals: record.proposals.map((p) => ({ ...p, decision: 'accepted' as const })),
+  };
+  const full = applyReplyEvidence(original, [allAccepted]);
+  assert.equal(readiness(full).percent, 100);
+  assert.equal(full.briefFields[5].isUnresolved, false);
+
+  assert.ok(!full.questions.some(q => q.linkedGap === 'Deadline'));
+  assert.ok(full.answeredQuestions?.some(q => q.linkedGap === 'Deadline'));
+  assert.ok(applyReplyEvidence(full, []).questions.some(q => q.linkedGap === 'Deadline'));
+  assert.equal(compareScopes(full, original.originalRequest).originalReadiness, 0);
+
+  // Export includes both original request and client reply evidence
+  const exported = formatExport(full);
+  assert.ok(exported.packet.includes('Client reply evidence'));
+  assert.ok(exported.packet.includes('Build a modern website quickly.'));
+});
+
+// =========================================================
+// Improvement 2 — Scope comparison
+// =========================================================
+test('Improvement 2: compares original vs revised request, highlights deadline & feature changes, and exports summary', () => {
+  const original = audit(
+    'Create a 5-page portfolio site in React by 15 January. Include a contact form. I will provide images.',
+  );
+  const revisedText =
+    'Create a 7-page portfolio site in Next.js by 28 January. Include a blog section. No contact form. I will provide images and written copy.';
+
+  const diff = compareScopes(original, revisedText);
+
+  assert.equal(diff.deadlineChanged, true);
+  assert.ok(diff.addedCount >= 1, 'Should detect added features/tech');
+  assert.ok(diff.removedCount >= 1, 'Should detect removed/excluded features');
+  assert.ok(diff.changedCount >= 1, 'Should detect changed timeline/pages/content');
+
+  const timelineItem = diff.items.find((i) => i.category === 'Timeline');
+  assert.ok(timelineItem);
+  assert.equal(timelineItem.isDeadlineChange, true);
+  assert.equal(timelineItem.kind, 'changed');
+  assert.ok(timelineItem.beforeExcerpt?.includes('15 January'));
+  assert.ok(timelineItem.afterExcerpt?.includes('28 January'));
+
+  const summaryMd = formatScopeComparisonExport(diff, original.requestId);
+  assert.ok(summaryMd.includes('DEADLINE CHANGED'));
+  assert.ok(summaryMd.includes('Original excerpt'));
+  assert.ok(summaryMd.includes('Revised excerpt'));
+  assert.ok(summaryMd.includes('blog section'));
+});
+
+test('Improvement 2 API: POST /api/compare validates input and returns structured scope diff', async () => {
+  const app = createApp('');
+  const server = app.listen(0);
+  await once(server, 'listening');
+  const address = server.address();
+  assert(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  try {
+    const bad = await fetch(baseUrl + '/api/compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ originalText: 'short', revisedText: 'too short' }),
+    });
+    assert.equal(bad.status, 400);
+
+    const ok = await fetch(baseUrl + '/api/compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        originalText: 'Build a website with a contact form by 10 May 2027.',
+        revisedText: 'Build a website with a contact form and booking form by 24 May 2027.',
+      }),
+    });
+    assert.equal(ok.status, 200);
+    const data = await ok.json();
+    assert.equal(data.deadlineChanged, true);
+    assert.ok(data.addedCount >= 1);
+  } finally {
+    server.close();
+  }
+});
+
+// =========================================================
+// Improvement 3 — Acceptance checks
+// =========================================================
+test('Improvement 3: turns confirmed deliverables into editable sign-off checks, tracks status, and exports handover report', () => {
+  const result = audit(
+    'Build a website for our photography studio. Pages: Home, Portfolio, Contact. Include a contact form. No checkout. We will provide copy and images. Launch by 12 June 2027. Done when the form sends an email to our studio.',
+  );
+
+  const checks = generateAcceptanceChecks(result);
+  assert.ok(checks.length >= 5, 'Should generate checks for confirmed deliverables');
+  assert.ok(checks.every((c) => c.status === 'pending'));
+  assert.ok(checks.every((c) => c.expectedResult.length > 10));
+  // Excluded feature ("checkout") must NOT become a confirmed sign-off deliverable
+  assert.ok(!checks.some((c) => /checkout/i.test(c.deliverable)));
+
+  // Mark one passed, one failed with an issue note, keep remaining pending
+  checks[0].status = 'passed';
+  checks[1].status = 'failed';
+  checks[1].notes = 'Portfolio lightbox clips on 375px mobile viewport';
+
+  const summary = acceptanceSummary(checks);
+  assert.equal(summary.passed, 1);
+  assert.equal(summary.failed, 1);
+  assert.equal(summary.pending, checks.length - 2);
+  assert.equal(summary.readyForSignOff, false);
+
+  // Syncing preserves reviewer status and notes
+  const synced = syncAcceptanceChecks(checks, result);
+  assert.equal(synced.find((c) => c.id === checks[0].id)?.status, 'passed');
+  assert.equal(synced.find((c) => c.id === checks[1].id)?.notes, 'Portfolio lightbox clips on 375px mobile viewport');
+
+  // Handover report includes passed checks, failed issue notes, and exclusions
+  const handover = formatHandoverReport(result, synced);
+  assert.ok(handover.includes('Handover & sign-off report'));
+  assert.ok(handover.includes('[PASSED]'));
+  assert.ok(handover.includes('[FAILED]'));
+  assert.ok(handover.includes('Portfolio lightbox clips on 375px mobile viewport'));
+  assert.ok(handover.includes('Confirmed exclusions'));
+});
+
+test('scope review distinguishes extra work, timeline changes and an unchanged baseline', () => {
+  const original = audit('Build a website with a contact form by 10 May 2027.');
+  assert.deepEqual(scopeRisks(compareScopes(original, original.originalRequest)), []);
+  const extra = compareScopes(original, 'Build a website with a contact form and login by 10 May 2027.');
+  assert.match(scopeRisks(extra).join(' '), /login/i);
+  assert.match(formatScopeComparisonExport(extra), /Check capacity/);
+  const changed = compareScopes(original, 'Build a website with a contact form by 12 June 2027.');
+  assert.match(scopeRisks(changed).join(' '), /12 June/);
+});
+
+test('reply undo preserves custom and edited questions and clears withdrawn sign-off checks', () => {
+  const base = audit('Build a modern website quickly.');
+  base.questions.push({id:'extra', question:'Who approves?', linkedGap:'Custom', selected:true, priority:'normal'});
+  const q = base.questions.find(q => q.linkedGap === 'Deadline')!;
+  q.editedByUser = true;
+  const reply = matchClientReply(base, 'Include a contact form. Launch date is 20 June 2027.');
+  reply.proposals.forEach(p => p.decision = 'accepted');
+  const result = applyReplyEvidence(base, [reply]);
+  assert.ok(result.questions.some(item => item.id === q.id));
+  assert.ok(result.questions.some(item => item.id === 'extra'));
+  const checks = generateAcceptanceChecks(result);
+  checks.forEach(check => check.editedByUser = true);
+  assert.ok(checks.some(check => check.sourceOrigin === 'reply'));
+  assert.ok(!syncAcceptanceChecks(checks, applyReplyEvidence(result, [])).some(check => check.sourceOrigin === 'reply'));
+});
+
+test('a reference domain remains intact without creating an app deliverable', () => {
+  const base = audit('Build a modern website quickly.');
+  const reply = matchClientReply(base, 'Visual references: like linear.app and stripe.com.');
+  assert.ok(reply.proposals.some(p => p.proposedQuote.includes('linear.app and stripe.com')));
+  assert.ok(!reply.proposals.some(p => p.category === 'Deliverable'));
+});
+
+function acceptReply(base: ReturnType<typeof audit>, text: string, id: string) {
+  const reply = matchClientReply(base, text, id);
+  reply.proposals.forEach(p => p.decision = 'accepted');
+  return applyReplyEvidence(base, [reply, ...base.replyEvidence ?? []]);
+}
+
+test('a repeated reply does not multiply evidence and a changed date requires a decision', () => {
+  const first = acceptReply(audit('Build a modern website quickly.'),
+    'Pages: Home, Services, and Contact. Include a contact form. We will provide final copy and images. Launch date is 20 June 2027. Done when the contact form sends an email.', 'one');
+  const correction = 'Launch date is 27 June 2027. No contact form.';
+  const next = acceptReply(first, correction, 'two');
+  assert.ok(readiness(next).percent < 100);
+  assert.equal(acceptReply(next, correction, 'three').replyEvidence?.length, 2);
+  assert.ok(!generateAcceptanceChecks(next).some(x => /contact form|June/.test(x.sourceQuote!)));
+});
+
+test('one explicit removal produces one change with two excerpts', () => {
+  const diff = compareScopes(audit('Build a website with a contact form by 20 June 2027.'),
+    'Build a website by 20 June 2027. No contact form.');
+  assert.equal(diff.removedCount, 1);
+  const item = diff.items.find(x => x.kind === 'removed')!;
+  assert.ok(item.beforeExcerpt && item.afterExcerpt);
+});
+
+test('choose one date and withdraw a feature, restore both when undoing a reply', () => {
+  const base = audit('Build a website with a contact form by 20 June 2027. Done when the contact form sends an email.');
+  const conflict = acceptReply(base, 'Launch date is 27 June 2027. No contact form.', 'followup');
+  assert.equal(conflict.conflicts!.length, 2);
+  const choices = Object.fromEntries(conflict.conflicts!.map(c => [c.key, c.options.find(o => o.sourceReplyId)!.id]));
+  const next = applyReplyEvidence({ ...conflict, choices }, conflict.replyEvidence!);
+  assert.match(next.briefFields[5].value, /27 June/);
+  assert.doesNotMatch(next.briefFields[5].value, /20 June/);
+  assert.ok(next.questions.some(q => q.linkedGap === 'Definition of done'));
+  assert.ok(!next.acceptanceChecks?.some(c => /contact form/.test(c.sourceQuote!)));
+  const undo = applyReplyEvidence(next, []);
+  assert.match(undo.briefFields[5].value, /20 June/);
+  assert.match(undo.briefFields[2].value, /contact form/);
+});
+
+test('partial approval updates only chosen evidence and blocks stale replay', () => {
+  const base = audit('Build a website with a contact form by 20 June 2027.');
+  const text = 'Build a website with a booking form by 15 June 2027. No contact form.';
+  const diff = compareRevision(base, text, 'approved');
+  assert.throws(() => applyRevision(base, diff));
+  assert.match(scopeRisks(diff).join(' '), /5 days earlier/);
+  diff.items.forEach(i => i.decision = 'rejected');
+  assert.equal(applyRevision(base, diff), base);
+  diff.items.filter(i => i.category === 'Features & Logic').forEach(i => i.decision = 'approved');
+  const next = applyRevision(base, diff);
+  assert.equal(canApply(next, diff), false);
+  assert.match(next.briefFields[5].value, /20 June/);
+  assert.match(next.briefFields[2].value, /booking form/);
+  assert.doesNotMatch(next.briefFields[2].value, /contact form/);
+  assert.ok(next.acceptanceChecks?.some(c => c.sourceQuote === 'booking form'));
+  assert.equal(compareRevision(next, text, 'approved').items.filter(i => i.kind !== 'unchanged').length, 1);
+  assert.equal(compareRevision(next, text, 'original').removedCount, 1);
+});
+
+test('hybrid extraction fills omissions, respects uncertainty and rejects invented claims', () => {
+  const text = 'Build a website with search. Maybe include login. Use Stripe as a reference.';
+  const response = parseExtraction(text, JSON.stringify({ requirements: [
+    { category:'Deliverable', status:'confirmed', sourceQuote:'website', reason:'Named project' },
+    { category:'Features & Logic', status:'confirmed', sourceQuote:'login', reason:'Bare phrase' },
+    { category:'Timeline', status:'confirmed', sourceQuote:'10 July', reason:'Unsupported' },
+  ] }));
+  assert.equal(response.hybrid.reviewed, 3);
+  assert.ok(response.hybrid.added > 0);
+  assert.equal(response.rejectedQuoteCount, 1);
+  assert.equal(response.briefFields[2].value, 'search');
+  assert.ok(response.requirements.some(r => r.sourceQuote === 'login' && r.status === 'unclear'));
+  const reply = matchClientReply(response, 'Add a contact form.', 'test', [
+    {category:'Features & Logic', status:'confirmed', sourceQuote:'analytics', reason:'Unsupported'},
+  ]);
+  assert.deepEqual(reply.proposals.map(p => p.proposedQuote), ['contact form']);
+  assert.equal(reply.method, 'hybrid');
+});
+
+test('three turns preserve evidence, distinguish COD from Razorpay and allow undo', () => {
+  const start = audit('Build a website with online payments.');
+  assert.equal(start.questions[0].id, 'context-provider');
+  const a = acceptReply(start, 'Include Razorpay.', 'a');
+  assert.equal(a.replyEvidence![0].proposals[0].questionId, 'context-provider');
+  assert.ok(!a.questions.some(q => q.id === 'context-provider'));
+  const b = acceptReply(a, 'Add cash on delivery.', 'b');
+  assert.equal(b.questions.at(-1)?.priority, 'optional');
+  assert.match(b.replyEvidence![0].context!, /Razorpay/);
+  const d = acceptReply(b, 'Remove online payments.', 'c');
+  const conflict = d.conflicts![0];
+  const choices = {[conflict.key]: conflict.options.find(o => o.status === 'excluded')!.id};
+  const held = applyReplyEvidence({...d, choices}, d.replyEvidence!);
+  assert.equal(held.dependencies!.length, 1);
+  const edge = held.dependencies![0];
+  assert.equal(edge.child, 'Razorpay');
+  assert.ok(!canApply(held, compareRevision(held, 'Build a website.', 'approved')));
+  assert.equal(held.briefFields[2].value, 'cash on delivery');
+  assert.ok(held.briefFields[2].isUnresolved);
+  const kept = applyReplyEvidence({...held, dependencyChoices:{[edge.key]:'keep'}}, held.replyEvidence!);
+  assert.match(kept.briefFields[2].value, /Razorpay/);
+  const removed = applyReplyEvidence({...held, dependencyChoices:{[edge.key]:'drop'}}, held.replyEvidence!);
+  assert.doesNotMatch(formatHandoverReport(removed, removed.acceptanceChecks!), /Razorpay/);
+  assert.match(removed.briefFields[2].value, /cash on delivery/);
+  const restored = applyReplyEvidence(removed, b.replyEvidence!);
+  assert.equal(restored.dependencies!.length,0);
+  assert.equal(restored.briefFields[2].value,b.briefFields[2].value);
+  const review = inspectReview(restored);
+  assert.equal(review.verified,review.quoted);
+});
+
+test('a dependency in the original request can be reviewed without a client reply', () => {
+  const original = audit('No login. Include password reset. Done when password reset sends an email.');
+  const key = original.dependencies![0].key;
+  assert.equal(inspectReview(original).pending,1);
+  const keep = applyReplyEvidence({...original, dependencyChoices:{[key]:'keep'}}, []);
+  assert.equal(keep.briefFields[2].value, 'password reset');
+  assert.equal(keep.briefFields[2].isUnresolved,false);
+  const drop = applyReplyEvidence({...keep, dependencyChoices:{[key]:'drop'}}, []);
+  assert.ok(drop.briefFields[2].isUnresolved);
+  assert.ok(!drop.acceptanceChecks!.some(c => c.sourceQuote?.includes('password reset')));
+  assert.equal(inspectReview(applyReplyEvidence({...drop,dependencyChoices:{}},[])).pending,1);
+});
+
+test('answered workflow questions disappear and return when the answer is undone', () => {
+  const start = audit('Build a website with WhatsApp ordering and cash on delivery.');
+  const next = acceptReply(start, 'WhatsApp should open a chat. Cash on delivery only in Delhi.', 'order');
+  assert.equal(start.questions.filter(q => q.id.startsWith('context-')).length,2);
+  assert.equal(next.questions.filter(q => q.id.startsWith('context-')).length,0);
+  assert.equal(applyReplyEvidence(next,[]).questions.filter(q => q.id.startsWith('context-')).length,2);
+});
+
+test('consistency flags drafts even at full coverage and full test completion', () => {
+  const result = audit('Build a website. Pages: Home, Contact. Include search. No login. We will supply copy. Launch by 1 July 2027. Done when a search returns results.');
+  result.acceptanceChecks = generateAcceptanceChecks(result).map(c => ({...c,status:'passed'}));
+  assert.equal(readiness(result).percent,100);
+  assert.equal(draftNotice(result),'');
+  result.briefFields[2].value = 'login';
+  result.briefFields[2].editedByUser = true;
+  assert.ok(inspectReview(result).issues.some(i => i.tab === 'Project brief' && i.critical));
+  assert.match(formatExport(result).brief, /Draft ·/);
+  assert.match(formatHandoverReport(result,result.acceptanceChecks), /Draft ·/);
+  assert.doesNotMatch(formatHandoverReport(result,result.acceptanceChecks), /Ready for client sign-off/);
+  result.briefFields[2].value = 'Razorpay';
+  assert.equal(inspectReview(result).blocked,true);
+  result.briefFields[2].editedByUser = false;
+  result.acceptanceChecks[0].expectedResult = 'Check login';
+  assert.ok(inspectReview(result).issues.some(i => i.tab === 'Sign-off'));
+  result.originalRequest = 'changed';
+  assert.ok(inspectReview(result).issues.some(i => i.tab === 'Evidence' && i.critical));
+});
+
+test('a later uncertainty stays open until a related follow-up and returns on undo', () => {
+  const initial = audit('Build a website with search.');
+  const maybe = acceptReply(initial, 'Maybe include login.', 'tentative');
+  const unrelated = acceptReply(maybe, 'Add a contact form.', 'unrelated');
+  assert.ok(unrelated.briefFields[2].isUnresolved);
+  assert.ok(unrelated.questions.some(q => q.question.includes('login')));
+  const resolved = acceptReply(unrelated, 'Include login.', 'final');
+  assert.ok(!resolved.briefFields[2].isUnresolved);
+  assert.ok(!resolved.questions.some(q => q.linkedGap === 'Features'));
+  assert.ok(applyReplyEvidence(resolved, unrelated.replyEvidence!).briefFields[2].isUnresolved);
+});
+
+test('informal payment removal conflicts with earlier online payments', () => {
+  const earlier = audit('Please support online payments with Razorpay.');
+  const later = acceptReply(earlier, 'Ditch the payment stuff.', 'remove');
+  assert.equal(inspectReview(later).conflicts, 1);
+  const choice = later.conflicts![0];
+  const choices = { [choice.key]:choice.options.find(r => r.status === 'excluded')!.id };
+  const next = applyReplyEvidence({...later, choices}, later.replyEvidence!);
+  assert.equal(next.dependencies?.[0].child, 'Razorpay');
+});
+
+test('replacement approval retires the old test, rejection and undo leave the old scope intact', () => {
+  const initial = audit('Use Razorpay. Done when Razorpay accepts a card.');
+  const rec = matchClientReply(initial, 'Use Stripe instead of Razorpay.', 'pay');
+  assert.equal(rec.proposals.length,1);
+  assert.equal(applyReplyEvidence(initial,[rec]).briefFields[2].value,'Razorpay');
+  rec.proposals[0].decision = 'accepted';
+  const applied = applyReplyEvidence(initial,[rec]);
+  assert.equal(applied.briefFields[2].value,'Stripe');
+  assert.ok(!applied.acceptanceChecks?.some(c => c.sourceQuote?.includes('Razorpay')));
+  assert.equal(applyReplyEvidence(applied,[]).briefFields[2].value,'Razorpay');
+  rec.proposals[0].decision = 'rejected';
+  assert.equal(applyReplyEvidence(applied,[rec]).briefFields[2].value,'Razorpay');
+});
+
+test('calculated dates preserve exact evidence and invalidate a later shift if its base is removed', () => {
+  const first = acceptReply(audit('Launch by 28 February 2028.'),'Move launch 2 days later.','a');
+  const next = acceptReply(first,'Bring the launch forward by 1 day.','b');
+  assert.match(next.briefFields[5].value,/2028-02-29/);
+  assert.equal(inspectReview(next).verified,1);
+  assert.match(formatHandoverReport(next,next.acceptanceChecks!),/2028-02-29/);
+  const stale = applyReplyEvidence(next,[next.replyEvidence![0]]);
+  assert.equal(stale.staleChanges?.length,1);
+  assert.equal(stale.briefFields[5].value,'by 28 February 2028');
+  assert.ok(inspectReview(stale).issues.some(i => i.message.includes('lost its original target')));
+});
+
+test('an accepted shift uses the chosen date without reviving a previously rejected alternative', () => {
+  const a = acceptReply(audit('Launch by 1 January 2028.'),'Launch on 15 January 2028.','later');
+  const d = a.conflicts![0];
+  const chosen = applyReplyEvidence({...a,choices:{[d.key]:d.options.find(o => o.sourceReplyId)!.id}},a.replyEvidence!);
+  const shifted = acceptReply(chosen,'Move the deadline 3 days earlier.','shift');
+  assert.match(shifted.briefFields[5].value,/2028-01-12/);
+  assert.equal(inspectReview(shifted).conflicts,0);
+});
+
+test('an unmatched reply protects a completed handover until acknowledged', () => {
+  const a = audit('Build a site. Pages: Home, About. Include login. We provide copy. Launch by 1 May 2027. Done when a user signs in.');
+  a.acceptanceChecks = generateAcceptanceChecks(a).map(c => ({...c,status:'passed'}));
+  assert.equal(draftNotice(a),'');
+  const r = matchClientReply(a,'Please handle tax reconciliation too.');
+  const held = applyReplyEvidence(a,[r]);
+  assert.match(formatHandoverReport(held,held.acceptanceChecks!),/Draft ·/);
+  const done = applyReplyEvidence(held,[{...r,reviewedUnmatched:true}]);
+  assert.equal(draftNotice(done),'');
+  assert.ok(matchClientReply(a,'We only need guest checkout now.').unmatched?.length);
+});
+
+test('budget conflicts require a decision and payment schedules above 100% require review', () => {
+  const initial = audit('Budget ₹50,000. Pay 60% upfront and 50% on delivery.');
+  assert.ok(inspectReview(initial).issues.some(i => i.message.includes('exceed 100%')));
+  const next = acceptReply(initial,'Budget is now ₹30,000.','money');
+  assert.equal(next.conflicts![0].options[0].category,'Budget');
+  assert.equal(next.briefFields[8].value,'To be confirmed');
+  const choice = next.conflicts![0];
+  const final = applyReplyEvidence({...next,choices:{[choice.key]:choice.options[1].id}},next.replyEvidence!);
+  assert.equal(final.briefFields[8].value,'₹30,000');
+  assert.doesNotMatch(formatHandoverReport(final,final.acceptanceChecks!),/50,000/);
+  assert.equal(audit('The product sells for $99.').briefFields[8].sourceHint,undefined);
+});
+
+test('scope review is tied to added work and clears if only a date is accepted', () => {
+  const a = audit('Build a website with login. Launch by 10 June 2027.');
+  const r = matchClientReply(a, 'Add live chat and move launch 1 day earlier.');
+  assert.ok(r.impact?.some(i => i.includes('Earlier deadline')));
+  r.proposals.forEach(p => p.decision = p.category === 'Timeline' ? 'accepted' : 'rejected');
+  const b = applyReplyEvidence(a,[r]);
+  assert.ok(!inspectReview(b).issues.some(i => i.message.includes('effort')));
+});
+
+test('portable copies preserve revision history and reject damaged or sensitive files', () => {
+  const initial = audit('Build a website with login.');
+  const diff = compareRevision(initial,'Build a website with login and analytics.','approved');
+  diff.items.forEach(i => { if (i.kind !== 'unchanged') i.decision='approved'; });
+  const result = applyRevision(initial,diff);
+  result.acceptanceChecks![0].notes = 'Check on Safari';
+  const snapshot = {id:'source',updated:1,initial,result,tab:'Sign-off',draftReply:'unsent',revisedDraft:diff.revisedText,
+    revisions:[diff],selectedVersion:diff.comparedAt, apiKey:'omit-me'};
+  const raw = writeArchive(snapshot);
+  assert.ok(!raw.includes('omit-me'));
+  const copy = readArchive(raw);
+  assert.notEqual(copy.id,'source');
+  assert.equal(copy.result.acceptanceChecks![0].notes,'Check on Safari');
+  assert.deepEqual(copy.result.replyEvidence![0].revision?.removedIds,result.replyEvidence![0].revision?.removedIds);
+  assert.equal(copy.selectedVersion,diff.comparedAt);
+  assert.equal(copy.revisions[0].items.find(i => i.kind === 'added')?.decision,'approved');
+  assert.throws(() => readArchive(raw.replace('unsent','api_key=not-a-real-key')));
+  assert.throws(() => readArchive('not JSON'));
+  assert.throws(() => readArchive(' '.repeat(5*1024*1024+1)));
+});
+
+test('a live reply that says same budget keeps the existing amount and raises only the login conflict', () => {
+  const original = audit('Use Razorpay and login. Budget ₹50,000. Launch by 15 January 2027.');
+  const text = 'Replace Razorpay with Stripe, remove login, add an admin dashboard and bring the deadline forward by five days. Same budget.';
+  const model = [
+    ['Features & Logic','Replace Razorpay with Stripe'],
+    ['Features & Logic','add an admin dashboard'],
+    ['Timeline','bring the deadline forward by five days'],
+    ['Budget','Same budget'],
+  ].map(([category,sourceQuote]) => ({category,sourceQuote,status:'confirmed',reason:'Quoted in reply'}));
+  const live = parseExtraction(text, JSON.stringify({requirements:model}));
+  const record = matchClientReply(original,text,'hybrid',live.requirements
+    .filter(r => r.guardVerified && r.span && r.sourceQuote)
+    .map(r => ({category:r.category,status:r.status,sourceQuote:r.sourceQuote!,reason:r.reason})));
+  record.proposals.forEach(p => p.decision = 'accepted');
+  const next = applyReplyEvidence(original,[record]);
+  assert.equal(next.briefFields[8].value,'₹50,000');
+  assert.equal(next.conflicts?.length,1);
+  assert.equal(next.conflicts![0].options[0].category,'Features & Logic');
+  assert.match(next.briefFields[5].value,/2027-01-10/);
+  assert.match(next.briefFields[2].value,/Stripe/);
+  assert.doesNotMatch(next.briefFields[2].value,/Razorpay/);
+  assert.ok(record.impact?.some(s => s.includes('Budget unchanged')));
+});
+
+test('conditional replacements and approximate deadline changes cannot silently alter scope', () => {
+  const original = audit('Include Razorpay. Launch by 28 February 2028.');
+  for (const text of [
+    'If the pilot succeeds, replace Razorpay with Stripe.',
+    'Don’t replace Razorpay with PayPal.',
+    'Move the deadline back by 2 days, or maybe 3.',
+    'Push the launch back by one or two weeks.',
+    'Push the launch back by 3–5 days.',
+    'If approved, move the launch 1 week earlier.',
+    'Delay launch by around two weeks.',
+    'Move the deadline back by 10 business days.',
+    'Delay the launch by 0 days.',
+  ]) {
+    const result = acceptReply(original,text,'check');
+    assert.ok(result.replyEvidence![0].unmatched?.length,text);
+    assert.equal(result.briefFields[2].value,'Razorpay',text);
+    assert.equal(result.briefFields[5].value,'by 28 February 2028',text);
+    assert.ok(inspectReview(result).issues.some(i => i.message.includes('unmatched')),text);
+  }
+});
+
+test('budget ranges stay open and decimal amounts stay intact', () => {
+  const original = audit('Build a landing page.');
+  for (const text of ['Budget is ₹50,000–₹60,000.', 'The budget is between $400 and $800.']) {
+    const result = acceptReply(original,text,'range');
+    assert.equal(result.briefFields[8].sourceHint,undefined);
+    assert.ok(result.briefFields[8].isUnresolved);
+  }
+  const next = acceptReply(original,'Change the budget to USD 1,200.50.','price');
+  assert.equal(next.briefFields[8].value,'USD 1,200.50');
+  assert.equal(next.replyEvidence![0].unmatched,undefined);
+});
