@@ -1,0 +1,95 @@
+/* Evidence, delivery and client approval use the same paper and ink palette as the review. */
+@media screen {
+  .review .review-health[open] {padding: 8px clamp(14px, 2vw, 28px) 18px; border: 1px solid var(--border); border-radius: 12px}
+  .review .review-health[open] > summary {border-bottom: 1px solid var(--rule); padding-bottom: 8px}
+  .review .review-health > summary small {display:inline; margin-left:auto; font-size:12px}
+  .review .review-health[open] > summary small {display: none}
+  .review .health-actions {display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); margin: 18px 0 24px}
+  .health-actions button {display:grid; gap:6px; align-content:start; text-align:left; padding:6px 18px; min-width:0}
+  .health-actions button + button {border-left:1px solid var(--border)}
+  .health-actions button:hover {background:var(--well)}
+  .health-actions button b {font: 550 clamp(19px, 2vw, 26px)/1.2 var(--display); letter-spacing:-.035em}
+  .review .health-actions small, .judge-guide small, .history-head label {
+    display:flex; align-items:center; justify-content:space-between; font:650 11px/1.4 var(--mono); color:var(--accent);
+    text-transform:uppercase; letter-spacing:.09em;
+  }
+  .health-actions button span, .history-head small, .history-list small {font:13px/1.55 var(--label); color:var(--muted)}
+  .impact-ledger {background:var(--bg-paper-elevated); padding:14px 18px; border-block:1px solid var(--rule); font:14px/1.6 var(--label)}
+  .impact-ledger h2, .judge-guide h2 {font:550 23px/1.2 var(--display); letter-spacing:-.035em}
+  .impact-ledger .row {flex-wrap:wrap; gap:8px}
+  .impact-ledger .secondary {min-height:40px}
+  .impact-ledger dl {margin:12px 0}
+  .impact-ledger dl div {display:grid; grid-template-columns: minmax(155px,25%) 1fr; padding:8px 0; border-top:1px solid var(--rule); gap:5px}
+  .impact-ledger dt {font-weight:650; color:var(--muted)}
+  .impact-ledger s {color: var(--muted)}
+  .impact-warning {border-left:3px solid var(--amber); padding:10px 16px; background:color-mix(in srgb,var(--amber-light) 28%,transparent); margin:10px 0}
+  .review .impact-warning p, .review .affected-list p {margin:5px 0}
+  .impact-ledger button:not(.secondary), .history-list button, .review .affected-list summary {
+    display:flex; gap:6px; align-items:center; color:var(--accent); font:650 14px/1.5 var(--label); text-align:left; min-height:38px;
+  }
+  .impact-ledger button:hover, .history-list button:hover {text-decoration:underline}
+  .review .affected-list summary {padding:0}
+  .review .review-health[open] .affected-list:not([open]) summary::after {content: '+'}
+  .review .affected-list summary::after {margin-left: 0}
+  .judge-guide .guide-inspect {display:inline-flex; min-height:38px; gap:6px; align-items:center; font-weight:700; color:#ffd594; text-decoration:underline; text-underline-offset:4px}
+  .review .review-health > p, .review .health-breakdown {margin-inline:0}
+  .review .review-health > p {font-size:13px; color:var(--muted)}
+  .review .history > summary {display:flex; align-items:center; gap:8px; min-height:44px}
+  .review .history > summary::after {content:'+'; margin-left:auto}
+  .review .history[open] > summary::after {content:'−'}
+  .history-head label {margin:14px 0 6px; flex-wrap:wrap; gap:10px}
+  .history-head select {padding:9px 12px; border:1px solid var(--border); border-radius:6px; background:var(--paper); color:var(--ink); font:600 14px var(--label); max-width:100%}
+  .history-list {margin:20px 0 0 7px; border-left:1px solid var(--border); padding-left:20px}
+  .history-list li {position:relative; padding-bottom:18px; font:14px/1.55 var(--label)}
+  .history-list li::before {content:''; position:absolute; left:-25px; top:6px; width:9px; height:9px; border-radius:50%; background:var(--accent)}
+  .history-list li>div {display:flex; align-items:center; flex-wrap:wrap; gap:6px; font-size:13px; color:var(--muted)}
+  .history-list strong {color:var(--ink)}
+  .history-list button {padding:4px 0}
+  .history-list svg {flex:none}
+  .history-list small {display:block}
+  .history-state {margin-left:auto; color:var(--muted); font:700 12px/1.5 var(--label); text-transform:capitalize}
+  .history-state:is(.confirmed,.approved,.passed) {color:var(--green)}
+  .history-state:is(.failed,.blocked,.missing) {color:var(--red)}
+  .history-state:is(.pending,.unclear) {color:var(--amber)}
+  .review .r3-check-card:focus {outline:2px solid var(--accent); outline-offset:2px}
+  .hero .fast-tour small {font:650 12px var(--mono)}
+  .review .judge-guide {gap:18px; padding:20px clamp(16px,2vw,30px)}
+  .judge-guide small {color:#ffd594}
+  .judge-guide h2 {margin:8px 0; color:inherit}
+  .judge-guide p {max-width:66ch}
+  .guide-progress {display:flex; gap:5px; margin-top:12px}
+  .guide-progress i {background:#ffffff40; height:3px; width:44px}
+  .guide-progress i[data-reached=true] {background:#ffd594}
+  .review .approval-preview {width:min(720px,94vw); max-height:90dvh; overflow:auto; padding:0; border:1px solid var(--border)}
+  .approval-toolbar {display:flex; align-items:center; gap:8px; justify-content:space-between; padding:12px 16px; border-bottom:1px solid var(--border); background:var(--paper); position:sticky; top:0}
+  .approval-page {padding:clamp(18px,3vw,36px); font:14px/1.6 var(--label); overflow-wrap:anywhere}
+  .approval-page .print-head {display:flex; gap:10px; justify-content:space-between; flex-wrap:wrap; font:13px var(--mono); color:var(--muted)}
+  .approval-page h1 {font:550 32px/1.25 var(--display); margin:16px 0}
+  .approval-page h2 {font:550 20px/1.3 var(--display); color:var(--accent); margin:18px 0 8px; border-bottom:1px solid var(--rule); padding-bottom:6px}
+  .approval-page p {margin:6px 0}
+  .approval-stamp {background:var(--well); border-left:3px solid var(--accent); padding:10px 16px}
+  .approval-page small, .approval-signatures .sign-line {color:var(--muted); font:12px var(--label)}
+  @media (max-width: 720px) {
+    .review .review-health > summary small {display:none}
+    .review .health-actions {grid-template-columns:1fr; margin:4px 0 10px}
+    .health-actions button {gap:2px; padding:12px 0}
+    .health-actions button + button {border:0; border-top:1px solid var(--rule)}
+    .review .impact-ledger {padding:14px 0}
+    .impact-ledger dl div {grid-template-columns:1fr; gap:2px}
+    .review .judge-guide .primary {width:100%}
+    .history-state {margin-left:0}
+    .approval-toolbar {padding:10px}
+    .approval-toolbar button {font-size:12px; padding:8px}
+    .review .judge-guide p {font-size:13px}
+  }
+}
+.approval-signatures {break-inside:avoid}
+.approval-signatures .sign-grid {display:grid; grid-template-columns:1fr 1fr; gap:10%}
+.approval-signatures .sign-line {border-top:1px solid currentColor; margin-top:32px; padding:4px 0 10px}
+@media print {
+  .approval-page {color:#202b26}
+  .approval-page .approval-stamp {background:#f1f4ec; border-left:3pt solid #126148; padding:8pt 12pt; break-inside:avoid}
+  .approval-page .sign-line, .approval-page small {color:#425848; font-size:9pt}
+  .approval-page h2 {margin-top:10pt}
+  .approval-page p {margin:2pt 0}
+}

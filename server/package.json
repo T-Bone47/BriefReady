@@ -1,6 +1,6 @@
 {
   "name": "briefready-server",
-  "version": "2.2.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "Stateless Express + Zod + Gemini + Quote Guard API for BriefReady (Phase 2)",
@@ -8,7 +8,8 @@
     "dev": "tsx watch --include .env src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "tsx --test tests/quoteGuard.test.ts tests/analysis.test.ts"
+    "benchmark": "tsx tests/benchmark.ts",
+    "test": "tsx --test tests/quoteGuard.test.ts tests/analysis.test.ts tests/round3.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",

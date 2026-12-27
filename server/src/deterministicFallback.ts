@@ -1,3 +1,4 @@
+import { commercialTerms } from './changes.js';
 import { featureNames } from './exclusions.js';
 import { VAGUE_TERMS_LEXICON } from './lexicon.js';
 import { buildAudit, type Candidate } from './audit.js';
@@ -26,6 +27,7 @@ const patterns: [RequirementCategory, RegExp][] = [
     'Pages & Scope',
     /\b(?!(?:Use|Include|Add|Build|Create|No|Remove|Exclude)\s)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)*(?:(?:,[ \t]*(?:and[ \t]+)?|[ \t]+and[ \t]+)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)*)+[ \t]+(?:pages|screens|sections)\b/g,
   ],
+  ['Features & Logic', /\b(?:whatsapp (?:should |will |to )?(?:open|send)|cash on delivery (?:only )?(?:in|under|below|above|for orders))\s+[^.!?;\n]{2,90}/gi],
   ['Features & Logic', featureNames],
   [
     'Technical Constraint',
@@ -52,22 +54,32 @@ const vague = new RegExp(
 );
 
 export function extractLocal(text: string): Candidate[] {
-  const items: Candidate[] = [];
+  const items: Candidate[] = commercialTerms(text);
   for (const [category, pattern] of patterns) {
     for (const match of text.matchAll(pattern)) {
       const sourceQuote = match[0];
+      // A domain suffix such as linear.app is not a requested deliverable.
+      if (['Deliverable', 'Features & Logic'].includes(category) &&
+          (text[match.index! - 1] === '.' || /^\.[a-z]{2,}\b/i.test(text.slice(match.index! + sourceQuote.length)))) continue;
+      if (category === 'Deliverable' && sourceQuote.toLowerCase() === 'dashboard' &&
+          /(?:account|admin) $/i.test(text.slice(0, match.index))) continue;
       if (
         items.some(
           (i) =>
             i.sourceQuote.toLowerCase() === sourceQuote.toLowerCase() ||
+            (category === 'Features & Logic' && i.category === category &&
+              i.sourceQuote.toLowerCase().startsWith(sourceQuote.toLowerCase() + ' ') &&
+              text.indexOf(i.sourceQuote) === match.index) ||
             (category === 'Timeline' && i.category === category && i.sourceQuote.endsWith(sourceQuote)),
         )
       )
         continue;
-      const before = text
+      const clause = text
         .slice(0, match.index)
         .split(/[.!?;\n]|\b(?:but|however)\b/i)
         .pop()!;
+      const before = /\b(if|maybe|might|optional|possibly)\b/i.test(clause) ? clause :
+        clause.split(/(?:,\s*|\band\s+)(?=(?:add|include|enable|keep|use|allow|build|support)\b)/i).pop()!;
       const after = text.slice(match.index! + sourceQuote.length).split(/[.!;\n]/)[0];
       const excluded =
         /\b(no|not|without|exclude|avoid|skip|don't|don’t|never|remove|drop|scrap|cancel|forget|except|maybe|might|optional|possibly|instead of|if)\b/i.test(
@@ -107,6 +119,10 @@ export function extractLocal(text: string): Candidate[] {
       status: 'unclear',
       reason: 'The timing of content delivery is still open.',
     });
+  for (const match of text.matchAll(/\b(?:jaldi|jald se jald|fatafat|thoda premium|premium look)\b/gi)) {
+    items.push({ category: /premium/i.test(match[0]) ? 'Visual Direction' : 'Timeline',
+      status: 'unclear', sourceQuote: match[0], reason: 'Ask for a concrete reference or date.' });
+  }
   return items;
 }
 

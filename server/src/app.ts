@@ -4,7 +4,8 @@ import { z } from 'zod';
 import express from 'express';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
-import { AnalyzeInputSchema } from './schema.js';
+import { AnalyzeInputSchema, CompareInputSchema } from './schema.js';
+import { compareScopes } from './scopeCompare.js';
 import { runDeterministicServerAudit } from './deterministicFallback.js';
 import { auditWithGemini } from './gemini.js';
 
@@ -278,6 +279,22 @@ export function createApp(
       const kind = getGeminiErrorKind(error);
       sendSafeProviderError(res, kind, 'Gemini');
     }
+  });
+
+  // Round 3 — Scope comparison endpoint (original vs revised request).
+  app.post('/api/compare', limiter, (req, res) => {
+    const input = CompareInputSchema.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({
+        error: input.error.issues[0]?.message || 'Provide both original and revised requests.',
+        code: 'invalid_input',
+      });
+      return;
+    }
+
+    const originalAudit = runDeterministicServerAudit(input.data.originalText);
+    const comparison = compareScopes(originalAudit, input.data.revisedText);
+    res.json(comparison);
   });
 
   // Consistent JSON 404 for unknown API endpoints.

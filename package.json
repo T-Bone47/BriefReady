@@ -1,8 +1,8 @@
 {
   "name": "briefready-website",
   "private": true,
-  "version": "2.2.0",
-  "description": "BriefReady Phase 2 — Editorial Evidence-Backed Scope Audit Website + Express/Zod/Quote-Guard API (Team Hunters)",
+  "version": "3.0.0",
+  "description": "BriefReady Round 3 \u2014 Evidence-Backed Scope Audit, Client Reply Review, Scope Comparison & Acceptance Checks (Team Hunters)",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -29,4 +29,3 @@
     "vite": "^6.0.3"
   }
 }
-
