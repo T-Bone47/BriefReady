@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { Printer, X } from 'lucide-react';
 import type { AnalysisResult } from '../types/brief';
 import { readiness } from '../../server/src/audit';
-import { taskDetail, reportName, exclusions } from '../engine/export';
+import { taskDetail, reportName, exclusions, clientQuestions } from '../engine/export';
 import { acceptanceSummary } from '../../server/src/acceptance';
 
 interface Props {
@@ -87,7 +87,7 @@ export function PrintOptions({
 
 export function ReportPrint({ result, includeEvidence }: Props) {
   const { settled, percent, rows, recommendation } = readiness(result);
-  const selected = result.questions.filter((q) => q.selected && q.question.trim());
+  const selected = clientQuestions(result);
   const excluded = exclusions(result);
   const fields = result.briefFields.filter((b) => b.editedByUser || b.sourceHint);
   const open = result.briefFields.filter((b) => b.isUnresolved);

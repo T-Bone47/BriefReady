@@ -32,8 +32,13 @@ export function taskDetail(result: AnalysisResult, task: AnalysisResult['checkli
   return (field.value.trim() || 'To be confirmed') + label;
 }
 
+// Client-facing exports must all respect the reviewer's question selection.
+export function clientQuestions(result: AnalysisResult) {
+  return result.questions.filter((q) => q.selected && q.question.trim());
+}
+
 export function formatExport(result: AnalysisResult) {
-  const selected = result.questions.filter((q) => q.selected && q.question.trim());
+  const selected = clientQuestions(result);
   const { percent, settled, rows, recommendation } = readiness(result);
   const excluded = exclusions(result);
   const hasAcceptedReplies = Boolean(

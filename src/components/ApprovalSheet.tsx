@@ -1,4 +1,4 @@
-import { reportName, exclusions } from '../engine/export';
+import { reportName, exclusions, clientQuestions } from '../engine/export';
 import { projectHealth } from '../engine/projectReview';
 import type { AnalysisResult } from '../types/brief';
 
@@ -8,6 +8,7 @@ export function ApprovalSheet({ result }: { result: AnalysisResult }) {
   const fields = result.briefFields.filter((f) => f.sourceHint || f.editedByUser);
   const gaps = result.briefFields.filter((f) => f.isUnresolved);
   const boundaries = exclusions(result);
+  const selected = clientQuestions(result);
   const manual = fields.some((f) => f.editedByUser);
   const draft = review.blocked || coverage.settled < coverage.rows.length || gaps.length > 0 || manual;
   const concerns = [...new Set(review.issues.filter((i) => i.critical).map((i) => i.message))];
@@ -48,7 +49,7 @@ export function ApprovalSheet({ result }: { result: AnalysisResult }) {
       {gaps.map((field) => (
         <p key={field.id}>
           <b>{field.label}</b> ·{' '}
-          {result.questions.find((q) => q.linkedGap === field.label && q.question.trim())?.question ||
+          {selected.find((q) => q.linkedGap === field.label)?.question ||
             'Please confirm this decision.'}
         </p>
       ))}

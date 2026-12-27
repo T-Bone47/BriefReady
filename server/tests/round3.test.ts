@@ -18,6 +18,7 @@ import {
   syncAcceptanceChecks,
 } from '../src/acceptance.js';
 import {
+  clientQuestions,
   formatExport,
   formatHandoverReport,
   formatScopeComparisonExport,
@@ -729,4 +730,57 @@ test('A conditional exclusion cannot withdraw a feature, including after accepti
     audit('Remove login.').requirements.find((r) => r.sourceQuote === 'Remove login')?.status,
     'excluded',
   );
+});
+
+test('A trailing condition changes the commitment without spilling into an independent instruction', () => {
+  for (const [text, quote] of [
+    ['Budget is ₹70,000 plus taxes, but still awaiting approval.', '₹70,000'],
+    ['Budget is ₹80,000. Approval is still pending.', '₹80,000'],
+    ['Use Stripe only after we get the approval.', 'Stripe'],
+    ['Build a website with checkout, but only if finance approves.', 'checkout'],
+    ['Add login, however this is subject to legal approval.', 'login'],
+  ]) {
+    const result = audit(text);
+    assert.ok(result.requirements.some(r => r.sourceQuote === quote && r.status === 'unclear'), text);
+    assert.ok(!result.briefFields.some(field => field.value.includes(quote)), text);
+    const followUp = acceptReply(audit('Build a website.'), text, 'conditional-reply');
+    assert.ok(!followUp.briefFields.some(field => field.value.includes(quote)), text);
+  }
+  const separate = audit('Please keep checkout, but add login only if legal agrees.');
+  assert.equal(separate.briefFields[2].value, 'checkout');
+  assert.equal(audit('Budget ₹75,000. Approval is confirmed.').briefFields[8].value, '₹75,000');
+});
+
+test('Reject negated or conditional removals even when approving every suggestion', () => {
+  for (const message of [
+    "We don't want to remove login.",
+    'No need to remove login.',
+    'Remove login, but only if we approve.',
+    'There is no reason to drop login.',
+    'We do not plan to remove login.',
+    'No need to remove it.',
+  ]) {
+    const base = audit('Build a website with login.');
+    const result = acceptReply(base, message, 'no-withdrawal');
+    assert.equal(result.briefFields[2].value,'login',message);
+    assert.ok(!result.requirements.some(r => r.status === 'excluded'),message);
+    assert.ok(!result.replyEvidence![0].proposals.some(p => p.change),message);
+    assert.ok(!audit(message).requirements.some(r => r.status === 'excluded'), message);
+  }
+  assert.ok(audit('No need for login.').requirements.some(r => r.status === 'excluded'));
+});
+
+test('Client-facing reports omit questions the reviewer removed from the message', () => {
+  const result = audit('Build a modern website quickly.');
+  const [privateQuestion, shared, empty] = result.questions;
+  privateQuestion.question = 'Internal discussion only';
+  privateQuestion.selected = false;
+  empty.question = '   ';
+  empty.selected = true;
+  assert.ok(!clientQuestions(result).includes(privateQuestion));
+  assert.ok(!clientQuestions(result).includes(empty));
+  assert.ok(clientQuestions(result).includes(shared));
+  const packet = formatExport(result).packet;
+  assert.doesNotMatch(packet, /Internal discussion only/);
+  assert.ok(packet.includes(shared.question));
 });

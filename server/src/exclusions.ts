@@ -18,7 +18,7 @@ const tentative = /\b(?:if|maybe|might|perhaps|possibly|optional|could|whether)\
 
 // A negated removal or a user action is not a scope reversal.
 function ambiguousRemoval(clause: string) {
-  return /\b(?:not|never|don['’]t|shouldn['’]t|mustn['’]t|cannot|can['’]t|avoid|can|able to|option to|ability to|users? to|customers? to|let users?|let customers?)\s+(?:remove|drop|scrap|cancel|forget|exclude|skip|avoid|leave out)\b/i.test(
+  return /\b(?:no (?:need|reason|requirement) to|(?:not|never|don['’]t|didn['’]t) (?:want|plan|need|intend|wish|have) to|not|never|don['’]t|shouldn['’]t|mustn['’]t|cannot|can['’]t|avoid|can|able to|option to|ability to|users? to|customers? to|let users?|let customers?)\s+(?:remove|drop|scrap|cancel|forget|exclude|skip|avoid|leave out)\b/i.test(
     clause,
   );
 }
@@ -68,6 +68,8 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
         tentative.test(c.sourceQuote) ||
         c.sourceQuote.includes('?') ||
         ambiguousRemoval(prior + c.sourceQuote);
+      if (c.category === 'Features & Logic' && c.status === 'confirmed' && ambiguousRemoval(prior + c.sourceQuote))
+        return { ...c, status: 'unclear' as const, reason: 'Confirm whether the existing feature should remain.' };
       if (c.status === 'excluded' && (!hasCue || uncertain || !c.sourceQuote.trim())) {
         return {
           ...c,

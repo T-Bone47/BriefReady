@@ -21,15 +21,25 @@ export function invalidDate(quote: string) {
 // Check the whole clause, including words just outside a model's chosen quote.
 // A sentence or a separate instruction ends the qualifier's reach.
 const boundary = /[!?;\n]|\.(?!\d)|\b(?:but|however)\b|(?:,\s*|\band\s+)(?=(?:keep|add|include|use|build|launch|enable|set|support)\b)/i;
-const condition = /\b(?:only if|if|unless|subject to|provided (?:that|we|you|finance|legal|the client)|depending on|contingent on|conditional on|pending (?:\w+ ){0,2}approval|once (?:we|you|they|finance|legal|the client) approves?|after (?:\w+ ){0,2}approval)\b/i;
-const approval = /\b(?:unapproved|unconfirmed|tentative|provisional|proposed|rejected|declined|awaiting approval|not (?:yet )?(?:approved|agreed|confirmed|final|authori[sz]ed)|(?:haven't|hasn't|hadn't|isn't|wasn't|weren't|didn't|not|never) (?:yet )?(?:been )?(?:approved?|confirm(?:ed)?|agreed?|sign(?:ed)? off|authori[sz]ed?)|to be (?:approved|confirmed)|needs? (?:\w+ ){0,2}approval|pending sign[- ]off)\b/i;
+// A contrast can start another task or qualify the one just mentioned.
+// Keep a dependent tail ("but only if ...") attached to its evidence.
+const qualifier = /^\s*,?\s*(?:but|however)\b[ ,]*(?:(?:this|it|that|the amount|the budget)\s+(?:is\s+)?)?(?:(?:still|only)\s+)*(?:if|unless|provided|pending|subject to|awaiting|after|once|not|unapproved|tentative|conditional|contingent|requires? approval)\b/i;
+const awaitingDecision = /^\s*[.;!\n]\s*(?:(?:final|client|finance|budget|management|board)\s+)?approval\s+(?:(?:is|remains)\s+)?(?:still\s+)?(?:pending|outstanding|required|needed)\b/i;
+const condition = /\b(?:only if|if|unless|only after|subject to|provided (?:that|we|you|finance|legal|the client)|depending on|contingent on|conditional on|pending (?:\w+ ){0,2}approval|once (?:we|you|they|finance|legal|the client) approves?|after (?:\w+ ){0,2}approval)\b/i;
+const approval = /\b(?:unapproved|unconfirmed|tentative|provisional|proposed|rejected|declined|awaiting (?:\w+ ){0,2}approval|requires? approval|not (?:yet )?(?:approved|agreed|confirmed|final|authori[sz]ed)|(?:haven't|hasn't|hadn't|isn't|wasn't|weren't|didn't|not|never) (?:yet )?(?:been )?(?:approved?|confirm(?:ed)?|agreed?|sign(?:ed)? off|authori[sz]ed?)|to be (?:approved|confirmed)|needs? (?:\w+ ){0,2}approval|pending sign[- ]off)\b/i;
 
 export function approvalConcern(text: string, start: number, end: number) {
   const sentence = text.slice(0, start).split(/[!?;\n]|\.(?!\d)|\b(?:but|however)\b/i).pop()!;
   const prefix = /^\s*(?:if|unless|provided|subject to|pending|once)\b/i.test(sentence)
     ? sentence : sentence.split(boundary).pop()!;
-  const suffix = text.slice(end).split(boundary)[0];
+  const tail = text.slice(end);
+  const suffix = tail.split(boundary)[0];
+  const rest = tail.slice(suffix.length);
+  if (awaitingDecision.test(rest)) return 'Approval is still pending. Confirm before committing.';
+  if (qualifier.test(rest)) return 'This depends on a condition. Confirm whether it has been met.';
   const clause = (prefix + text.slice(start, end) + suffix).replace(/’/g, "'").replace(/[ \t]+/g, ' ');
+  if (/\bno (?:need|reason|requirement) to (?:remove|drop|delete|exclude|skip|replace|swap|move|shift|change)\b/i.test(clause))
+    return 'This change may not be requested. Check the current agreement.';
   if (approval.test(clause)) return 'Approval is uncertain. Ask what the client has actually agreed to.';
   if (condition.test(clause)) return 'This depends on a condition. Confirm whether it has been met.';
 }
