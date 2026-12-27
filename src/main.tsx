@@ -5,6 +5,7 @@ import './styles/editorial.css';
 import './styles/workbench.css';
 import './styles/review.css';
 import './styles/project.css';
+import './styles/print.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

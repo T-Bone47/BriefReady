@@ -1,8 +1,7 @@
 import { getSampleReply } from '../data/specimens';
 import { applyRevision, compareRevision } from '../../server/src/revisions';
-import { scopeRisks } from '../../server/src/scopeCompare';
 import { applyReplyEvidence, matchClientReply } from '../../server/src/replyReview';
-import { inspectReview, draftNotice } from '../../server/src/intelligence';
+import { inspectReview } from '../../server/src/intelligence';
 import { ApprovalSheet } from './ApprovalSheet';
 import { ReviewHealth } from './ReviewHealth';
 import { EvidenceTrail } from './EvidenceTrail';
@@ -42,10 +41,10 @@ import { OriginalRequestPanel } from './OriginalRequestPanel';
 import { ClientReplyPanel } from './ClientReplyPanel';
 import { ScopeComparePanel } from './ScopeComparePanel';
 import { AcceptanceChecksPanel } from './AcceptanceChecksPanel';
-import { PrintOptions, ReportPrint, HandoverPrint } from './ReportPrint';
+import { PrintOptions, ReportPrint, HandoverPrint, ChangePrint } from './ReportPrint';
 import { readiness } from '../../server/src/audit';
 import { generateAcceptanceChecks } from '../../server/src/acceptance';
-import { reportName, formatExport, exclusions, taskDetail } from '../engine/export';
+import { formatExport, exclusions, taskDetail } from '../engine/export';
 
 const tabIcons = [
   ScanText,
@@ -1248,29 +1247,4 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
       )}
     </main>
   );
-}
-
-function ChangePrint({ result, diff }: { result: AnalysisResult; diff: ScopeComparisonResult }) {
-  return <section className="printout handover">
-    <div className="print-head"><b>BriefReady</b><span>Change request / {result.requestId} · {diff.comparedAt.slice(0,10)}</span></div>
-    <h1>{reportName(result)}</h1>
-    {draftNotice(result) && <p><strong>{draftNotice(result)}</strong></p>}
-    <div className="print-summary"><strong>{diff.addedCount + diff.removedCount + diff.changedCount}</strong>
-      <div><b>Changes against {diff.baseline === 'approved' ? 'approved scope' : 'the original request'}</b>
-        <p>{diff.addedCount} added · {diff.removedCount} removed · {diff.changedCount} changed</p>
-        <p>{diff.appliedAt ? 'Review recorded' : 'Draft for review'} · Decisions shown are internal.</p></div>
-    </div>
-    {scopeRisks(diff).length > 0 && <h2>Impact on delivery</h2>}
-    {scopeRisks(diff).map(r => <p key={r}>{r}</p>)}
-    {diff.items.filter(i => i.kind !== 'unchanged').map(i => <div key={i.id} className="handover-entry">
-      <b>{i.label} · {i.kind} · {i.decision ?? 'pending'}</b>
-      <p>Before · {i.beforeQuotes.map(q => q.quote).join(' / ') || 'Not stated'}</p>
-      <p>Proposed · {i.afterQuotes.map(q => q.quote).join(' / ') || 'Omitted from revision'}</p>
-    </div>)}
-    <div className="handover-entry"><h2>Client authorization</h2>
-      <p>Agreed fee and delivery date __________________________________</p>
-      <p>Decision and exceptions ______________________________________</p>
-      <p>Signed ______________________________ Date _________________</p>
-    </div>
-  </section>;
 }

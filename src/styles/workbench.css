@@ -3068,12 +3068,6 @@
   .hero .fast-tour {margin-left:0;}
   .r3-panel .buttons {justify-content:start;}
 }
-@media print {
-  .handover-entry {break-inside:avoid;border-bottom:0.5pt solid #d7ddd9;padding:7pt 0;}
-  .handover-entry > b {color:#18392f;}
-  .handover-entry p {margin:2pt 0;}
-}
-
 @media screen {
   .decision-box, .evidence-trail {
     background:var(--well);

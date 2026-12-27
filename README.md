@@ -74,7 +74,8 @@ See [the 200-case local benchmark](docs/benchmark.md) for the test inputs, metri
 - **Evidence.** Paste a message or import a TXT or Markdown file. The live preview uses local rules. Quote Guard checks each proposed quote against the original text, including case, and records its position. Unsupported quotes stay out of the brief.
 - **Exclusions.** Try **Bakery catalog** to see why “No checkout or online payments” keeps both features out of scope. Other examples cover competing dates, changes of mind and unclear ownership.
 - **Readiness.** Each of the five kickoff decisions contributes 20% when the request or accepted replies fully support it. Partial or conflicting answers earn no credit. Edits and checklist progress leave the evidence score unchanged.
-- **Exports.** **Print / PDF** lets you add a title and optionally include the request and matched quotes. It omits reviewer notes. **Copy report** and **Markdown** include the original text and notes. Review them before sharing.
+- **Exports.** Use **Print / PDF** for a titled project brief with kickoff decisions, selected questions, the scope checklist and acceptance checks. The optional source appendix includes the original request, full messages containing accepted changes and matched quotes. Review those messages for sensitive details before sharing. The brief and scope approval sheet omit reviewer notes. Handover reports, **Copy report** and **Markdown** include notes.
+- **Printing.** Choose **Save as PDF** with A4 paper and turn off browser headers and footers. Browsers that support page counters add page numbers automatically. The change request compares the baseline and proposal side by side. Its decision column is an internal review, with a separate space for client authorization.
 
 ### Transfer a project
 

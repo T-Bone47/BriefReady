@@ -1,0 +1,425 @@
+/* Page counters are a progressive enhancement in browsers with margin box support. */
+@page {
+  size: A4;
+  margin: 14mm 16mm 18mm;
+  @bottom-left {
+    content: 'BriefReady   /   Project records';
+    font:
+      600 8pt Jakarta,
+      sans-serif;
+    color: #44616a;
+  }
+  @bottom-right {
+    content: 'Page ' counter(page) '   /   ' counter(pages);
+    font:
+      500 8pt Jakarta,
+      sans-serif;
+    color: #44616a;
+  }
+}
+
+.pdf-options span {
+  display: inline-block;
+  margin-right: 18pt;
+}
+.pdf-options span::before {
+  content: '';
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  border: 1px solid currentColor;
+  margin-right: 6pt;
+  vertical-align: middle;
+}
+
+@media print {
+  html,
+  body {
+    background: white !important;
+    color: #182f37 !important;
+    color-scheme: light;
+  }
+  #root > *:not(.report),
+  .report > *:not(.printout),
+  dialog {
+    display: none !important;
+  }
+  .report,
+  #root {
+    display: block;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  .printout {
+    --teal: #184e5e;
+    --rule: #cedadd;
+    --sub: #49606a;
+    --ochre: #89470e;
+    display: block;
+    font:
+      470 9.5pt/1.42 Jakarta,
+      sans-serif;
+    color: #192f38;
+    overflow-wrap: anywhere;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+    counter-reset: section;
+  }
+  .printout p,
+  .pdf-text {
+    white-space: pre-wrap;
+    orphans: 2;
+    widows: 2;
+  }
+  .printout p {
+    margin: 2pt 0;
+  }
+  .printout b {
+    font-weight: 730;
+  }
+  .printout small {
+    display: block;
+    font-size: 8pt;
+    color: var(--sub);
+    font-weight: 540;
+  }
+  .pdf-header,
+  .pdf-summary,
+  .pdf-row,
+  .pdf-changes tr,
+  .pdf-risk,
+  .pdf-quote,
+  .pdf-warning,
+  .pdf-tasks > div {
+    break-inside: avoid;
+  }
+  .pdf-header,
+  .printout h2 {
+    break-after: avoid;
+  }
+  .print-head,
+  .print-head b,
+  .printout h2 {
+    display: flex;
+    align-items: center;
+    gap: 7pt;
+  }
+  .print-head {
+    justify-content: space-between;
+    border-bottom: 1.6pt solid var(--teal);
+    padding-bottom: 8pt;
+    color: var(--sub);
+    font-size: 8.5pt;
+    font-weight: 600;
+  }
+  .print-head b {
+    font:
+      650 15pt Fraunces,
+      Georgia,
+      serif;
+    color: var(--teal);
+  }
+  .pdf-logo {
+    display: block;
+    width: 19pt;
+    font:
+      650 13pt/19pt Fraunces,
+      Georgia,
+      serif;
+    background: var(--teal);
+    border-radius: 2pt;
+    color: white;
+    text-align: center;
+    box-shadow: 2pt 2pt #dfa05d;
+  }
+  .pdf-kind,
+  .pdf-metric small {
+    font:
+      750 7.5pt/1.3 Jakarta,
+      sans-serif;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+  }
+  .pdf-kind {
+    margin-top: 13pt;
+    color: var(--ochre);
+    letter-spacing: 0.16em;
+  }
+  .printout h1 {
+    font:
+      600 25pt/1.14 Fraunces,
+      Georgia,
+      serif;
+    letter-spacing: -0.025em;
+    margin: 3pt 0 10pt;
+    color: #132f39;
+  }
+  .pdf-summary {
+    display: grid;
+    grid-template-columns: 105pt 1fr;
+    align-items: center;
+    padding: 9pt 0;
+    border-left: 3pt solid var(--teal);
+    background: #edf4f4;
+    color: var(--teal);
+  }
+  .pdf-summary > div + div {
+    padding: 0 12pt;
+    border-left: 0.65pt solid #b7cccf;
+  }
+  .pdf-summary b {
+    font-size: 10.5pt;
+  }
+  .pdf-summary p {
+    font-size: 9pt;
+    margin: 1.5pt 0 0;
+    color: #324a54;
+  }
+  .pdf-summary[data-attention='true'] {
+    border-color: #c97c2a;
+    background: #faf4e8;
+  }
+  .pdf-summary[data-attention='true'] .pdf-metric strong {
+    color: var(--ochre);
+  }
+  .pdf-metric {
+    text-align: center;
+  }
+  .pdf-metric strong {
+    font:
+      620 22pt/1.1 Fraunces,
+      Georgia,
+      serif;
+  }
+  .pdf-metric small {
+    font-size: 7pt;
+    margin-top: 3pt;
+    letter-spacing: 0.055em;
+  }
+  .printout h2 {
+    counter-increment: section;
+    font:
+      600 14pt/1.22 Fraunces,
+      Georgia,
+      serif;
+    color: var(--teal);
+    margin: 14pt 0 3pt;
+    padding-bottom: 4pt;
+    border-bottom: 1pt solid #83a4ab;
+  }
+  .printout h2::before {
+    content: counter(section, decimal-leading-zero);
+    font:
+      700 8pt Jakarta,
+      sans-serif;
+    color: var(--ochre);
+  }
+  .printout h2 small {
+    font:
+      600 8pt Jakarta,
+      sans-serif;
+    margin-left: auto;
+    text-align: right;
+  }
+  .pdf-row {
+    display: grid;
+    grid-template-columns: 117pt minmax(0, 1fr);
+    gap: 10pt;
+    border-bottom: 0.55pt solid var(--rule);
+    padding: 4pt 0;
+    align-items: start;
+  }
+  .pdf-row p {
+    margin: 0;
+  }
+  .pdf-row > b,
+  .pdf-row > div:first-child > b {
+    color: var(--teal);
+  }
+  .pdf-row small {
+    margin-top: 1pt;
+  }
+  .pdf-question {
+    grid-template-columns: 16pt minmax(0, 1fr);
+  }
+  .pdf-question > b {
+    font-size: 8pt;
+    padding-top: 1pt;
+  }
+  .printout .pdf-quote,
+  .printout .pdf-source {
+    border-left: 2pt solid #90b0b6;
+    padding: 2pt 9pt;
+    margin: 5pt 0;
+  }
+  .printout .pdf-warning {
+    color: var(--ochre);
+    font-size: 9pt;
+    margin: 5pt 0;
+  }
+  .pdf-tasks {
+    columns: 2;
+    column-gap: 15pt;
+    font-size: 9pt;
+  }
+  .pdf-tasks > div {
+    padding: 2pt 0;
+  }
+  .pdf-tasks > div::before {
+    content: '';
+    display: inline-block;
+    width: 8pt;
+    height: 8pt;
+    margin-right: 6pt;
+    vertical-align: middle;
+    border: 0.75pt solid #65828a;
+  }
+  .pdf-tasks > div[data-checked='true']::before {
+    content: '✓';
+    text-align: center;
+    font:
+      bold 8pt/7pt Arial,
+      sans-serif;
+    color: var(--teal);
+  }
+  .pdf-check {
+    grid-template-columns: 51pt minmax(0, 1fr);
+    font-size: 9pt;
+    line-height: 1.3;
+    padding: 3pt 0;
+  }
+  .pdf-check p {
+    color: #324a54;
+    margin: 1pt 0 0;
+  }
+  .pdf-check .pdf-note {
+    color: var(--ochre);
+  }
+  .pdf-status {
+    font:
+      750 7pt/1.4 Jakarta,
+      sans-serif;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    text-align: center;
+    background: #eef2f5;
+    color: #405663;
+    padding: 2pt 5pt;
+    border-radius: 2pt;
+  }
+  .pdf-status:is([data-state='failed'], [data-state='rejected']) {
+    background: #faeae4;
+    color: #952d20;
+  }
+  .pdf-status:is([data-state='passed'], [data-state='approved']) {
+    background: #dff1eb;
+    color: #0a6048;
+  }
+  .pdf-changes {
+    table-layout: fixed;
+    width: 100%;
+    text-align: left;
+    font-size: 9pt;
+    line-height: 1.35;
+    border-collapse: collapse;
+  }
+  .pdf-changes :is(th, td) {
+    vertical-align: top;
+    padding: 5pt 6pt;
+    border-bottom: 0.65pt solid var(--rule);
+  }
+  .pdf-changes th {
+    color: var(--teal);
+    font-weight: 700;
+  }
+  .pdf-changes thead th {
+    font-size: 7.5pt;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    background: #ecf3f4;
+  }
+  .pdf-changes th:first-child {
+    width: 21%;
+  }
+  .pdf-changes :is(td, th):last-child {
+    width: 18%;
+    text-align: center;
+  }
+  .pdf-changes p {
+    margin: 0;
+  }
+  .pdf-changes p + p {
+    margin-top: 3pt;
+  }
+  .pdf-handover .pdf-check p {
+    margin-top: 0;
+  }
+  .pdf-decisions {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    border-bottom: 0.6pt solid var(--rule);
+    break-inside: avoid;
+    padding: 8pt 0;
+    font-size: 8.5pt;
+  }
+  .pdf-decisions > div + div {
+    border-left: 0.6pt solid var(--rule);
+    padding-left: 8pt;
+  }
+  .pdf-decisions small {
+    color: var(--ochre);
+    margin-top: 1pt;
+  }
+  .pdf-decisions small[data-confirmed='true'] {
+    color: #0a6048;
+  }
+  /* Keep the last results and their review lines together when space is tight. */
+  .pdf-results .pdf-check:nth-last-child(-n + 3),
+  .pdf-results,
+  .pdf-handover .pdf-quote {
+    break-after: avoid;
+  }
+  .printout .approval-signatures {
+    break-before: avoid;
+  }
+  .pdf-handover h2 {
+    margin-top: 10pt;
+  }
+  .pdf-verification .pdf-check {
+    font-size: 9.5pt;
+    line-height: 1.4;
+    padding: 6pt 0;
+  }
+  .printout .pdf-risk {
+    padding-left: 12pt;
+    text-indent: -12pt;
+    margin: 3pt 0;
+    font-size: 9pt;
+  }
+  .pdf-risk::before {
+    content: '•';
+    display: inline-block;
+    width: 12pt;
+    text-indent: 0;
+    color: var(--ochre);
+  }
+  .printout .approval-signatures {
+    font-size: 9pt;
+  }
+  .printout .sign-line {
+    margin-top: 21pt;
+    padding: 3pt 0 0;
+    border-color: #738990;
+    color: var(--sub);
+    font-size: 8pt;
+  }
+  .approval-signatures small {
+    margin-top: 8pt;
+  }
+  .print-appendix {
+    break-before: page;
+    counter-reset: section;
+  }
+}

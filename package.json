@@ -9,7 +9,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "server:dev": "npm --prefix server run dev",
-    "server:test": "npm --prefix server test"
+    "server:test": "npm --prefix server test && npm --prefix server run test:pdf"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.2",
