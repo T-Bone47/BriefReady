@@ -53,7 +53,6 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
     return () => cancelAnimationFrame(frame);
   }, [active]);
   const { originalRequest, quoteGuardLog, rejectedQuoteCount } = result;
-  const inspected = result.requirements.find((r) => r.id === active);
   const segments = sourceSegments(result, trace || active);
   useEffect(() => {
     const el = source.current;
@@ -65,11 +64,11 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
       el.scrollTop = previous;
     };
   }, [trace, fullText]);
-  const { rows: tracked, settled, percent, recommendation } = readiness(result);
+  const { rows: tracked, settled, percent } = readiness(result);
   return (
     <aside className="sheet source">
       <div className="row">
-        <h2>Original client request</h2>
+        <h2>Original request</h2>
         <div className="buttons">
           <button
             className="icon"
@@ -84,7 +83,7 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
           </button>
         </div>
       </div>
-      <div ref={source} id="source-text" className={fullText ? 'source-text full' : 'source-text'}>
+      <div ref={source} id="source-text" className={'source-text' + (fullText ? ' full' : '') + (originalRequest.length < 145 ? ' short' : '')}>
         {plain
           ? originalRequest
           : segments.map((s, i) =>
@@ -95,7 +94,8 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
                   key={i}
                   data-trace={trace === s.id}
                   aria-pressed={active === s.id}
-                  className={s.status}
+                  className={s.resolvedByReplyId ? 'resolved' : s.status}
+                  title={s.resolvedByReplyId ? 'View resolved finding' : 'Inspect ' + s.category}
                   onClick={() => select(s.id)}
                 >
                   {s.sourceQuote}
@@ -120,8 +120,8 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
       {(result.replyEvidence ?? []).some((rec) =>
         rec.proposals.some((p) => p.decision === 'accepted'),
       ) && (
-        <div className="reply-evidence-box">
-          <h3>Follow-up evidence</h3>
+        <details className="reply-evidence-box">
+          <summary>Follow-up evidence</summary>
           {(result.replyEvidence ?? [])
             .filter((rec) => rec.proposals.some((p) => p.decision === 'accepted'))
             .map((rec) => (
@@ -137,6 +137,8 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
                         key={seg.id + '-' + i}
                         type="button"
                         className={seg.proposedStatus}
+                        aria-pressed={active === 'reply-req-' + seg.id}
+                        data-trace={trace === 'reply-req-' + seg.id}
                         onClick={() => select('reply-req-' + seg.id)}
                         title={`Accepted from client reply · ${seg.linkedGap}`}
                       >
@@ -147,30 +149,8 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
                 </p>
               </div>
             ))}
-        </div>
+        </details>
       )}
-      <div className={inspected ? 'inspector' : 'inspector empty'}>
-        <h3>Evidence span inspector</h3>
-        {inspected ? (
-          <div>
-            <div className="row">
-              <b className={'badge ' + inspected.status}>
-                {inspected.guardVerified === false ? 'Blocked' : inspected.status} · {inspected.category}
-              </b>
-              {inspected.span && (
-                <span>
-                  {inspected.sourceOrigin === 'reply' ? 'Reply chars ' : 'Chars '}
-                  {inspected.span.start + 1}–{inspected.span.end}
-                </span>
-              )}
-            </div>
-            {inspected.sourceQuote && <blockquote>“{inspected.sourceQuote}”</blockquote>}
-            <p>{inspected.reason}</p>
-          </div>
-        ) : (
-          <p>Choose a highlight or an evidence card to inspect the wording.</p>
-        )}
-      </div>
       <details open={rejectedQuoteCount > 0} className="guard">
         <summary>
           <ShieldCheck size={18} />
@@ -204,20 +184,17 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
           aria-controls="decision-list"
           onClick={() => setExpanded(!expanded)}
         >
-          <b>Project readiness</b>
+          <b>Kickoff decisions</b>
           <span>
-            <strong>{percent}%</strong>
+            <strong aria-live="polite">{settled} / {tracked.length}</strong> · {percent}%
           </span>
           <ChevronDown size={16} />
         </button>
         <div className="decision-meter" aria-hidden="true">
-          {tracked.map((d, i) => (
-            <i key={d.name} className={i < settled ? 'filled' : ''} />
+          {tracked.map((d) => (
+            <i key={d.name} className={d.state === 'Confirmed' ? 'filled' : ''} />
           ))}
         </div>
-        <p className="readiness-summary">
-          {settled} of {tracked.length} decisions confirmed. {recommendation}
-        </p>
         <div id="decision-list" hidden={!expanded}>
           {tracked.map((d) => (
             <button
@@ -233,7 +210,7 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
                 <Circle size={15} aria-label="Open" />
               )}
               {d.name}
-              <span className={'decision-status ' + d.state.toLowerCase()}>{d.state}</span>
+              <span key={d.state} className={'decision-status ' + d.state.toLowerCase()}>{d.state}</span>
               <ArrowUpRight size={15} aria-hidden="true" />
             </button>
           ))}

@@ -1,3 +1,4 @@
+import { findings, matches } from '../../src/engine/findings.js';
 import { readArchive, writeArchive } from '../src/archive.js';
 import { parseExtraction } from '../src/gemini.js';
 import { inspectReview, draftNotice } from '../src/intelligence.js';
@@ -547,4 +548,42 @@ test('budget ranges stay open and decimal amounts stay intact', () => {
   const next = acceptReply(original,'Change the budget to USD 1,200.50.','price');
   assert.equal(next.briefFields[8].value,'USD 1,200.50');
   assert.equal(next.replyEvidence![0].unmatched,undefined);
+});
+
+test('Review separates current evidence from resolved history and restores rejected gaps', () => {
+  const original = audit('Build a modern website quickly.');
+  const before = findings(original.requirements, 'open');
+  assert.equal(before.length, 6);
+  assert.equal(before.flat().length, 7);
+  assert.deepEqual(before[0].map(item => item.category), ['Timeline', 'Timeline']);
+  const reply = matchClientReply(original,
+    'Pages: Home, Services, and Contact. Include a contact form. We will provide final copy and images. Launch date is 20 June 2027. Done when the contact form sends an email.',
+    'review-counts');
+  const accepted = { ...reply, proposals: reply.proposals.map(p => ({ ...p, decision: 'accepted' as const })) };
+  const after = applyReplyEvidence(original, [accepted]);
+  const current = findings(after.requirements, 'all').flat();
+  const resolved = findings(after.requirements, 'resolved').flat();
+  assert.equal(current.length, 7);
+  assert.equal(resolved.length, 6);
+  assert.equal(current.filter(r => matches(r, 'confirmed')).length, 6);
+  assert.deepEqual(findings(after.requirements, 'open').flat().map(r => r.sourceQuote), ['modern']);
+  assert.equal(findings(after.requirements, 'missing').length, 0);
+  assert.equal(findings(after.requirements, 'unclear').flat().length, 1);
+  assert.ok(resolved.every(r => !current.includes(r)));
+  assert.equal(current.length + resolved.length, after.requirements.length);
+
+  const rejected = applyReplyEvidence(after, [{
+    ...accepted, proposals: accepted.proposals.map(p => ({ ...p, decision: 'rejected' as const })),
+  }]);
+  assert.equal(findings(rejected.requirements, 'open').flat().length, 7);
+  assert.equal(findings(rejected.requirements, 'resolved').length, 0);
+});
+
+test('A blocked quote is inspectable but never counts as an open or confirmed finding', () => {
+  const blocked = { ...audit('Build a modern website quickly.').requirements[0], guardVerified: false };
+  assert.equal(matches(blocked, 'all'), true);
+  assert.equal(matches(blocked, 'blocked'), true);
+  assert.equal(matches(blocked, 'confirmed'), false);
+  assert.equal(matches(blocked, 'open'), false);
+  assert.equal(matches(blocked, 'unclear'), false);
 });

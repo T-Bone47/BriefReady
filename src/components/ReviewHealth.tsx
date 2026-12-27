@@ -1,5 +1,6 @@
 import type { AnalysisResult } from '../types/brief';
 import type { Destination, inspectReview } from '../../server/src/intelligence';
+import { matches } from '../engine/findings';
 import { readiness } from '../../server/src/audit';
 import { ArrowRight, ShieldCheck } from 'lucide-react';
 
@@ -19,6 +20,7 @@ export function ReviewHealth({result, review, navigate}: {
       <div><small>Scope stability</small><b>{review.stability}</b></div>
       <div><small>Checks passed</small><b>{review.passed} / {review.checks}</b></div>
     </div>
+    <p>{result.requirements.filter(item => matches(item, 'open')).length} open findings · {result.requirements.filter(item => matches(item, 'confirmed')).length} confirmed · {result.requirements.filter(item => matches(item, 'resolved')).length} resolved</p>
     <p>Each confirmed kickoff decision earns 20 points. Partial answers earn zero. Sign-off also requires a consistent scope and passing checks.</p>
     <div className="health-breakdown">{coverage.rows.map(row => <span key={row.name}>{row.name} · {row.state}</span>)}</div>
     {result.hybrid && <p>Hybrid extraction · {result.hybrid.reviewed} model items reviewed and {result.hybrid.added} local candidates added before verification.</p>}

@@ -169,7 +169,7 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
         </button>
       </div>
 
-      {result.dependencies?.map(edge => <section key={edge.key} className="decision-box dependency">
+      {result.dependencies?.map(edge => <section key={edge.key} data-pending={!edge.decision} className="decision-box dependency">
         <strong>Dependency review · {edge.child}</strong>
         <p>“{edge.parent}” was removed or excluded. Does “{edge.child}” still work independently?</p>
         <div className="choice-bar">
@@ -183,7 +183,7 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
           <small>{edge.decision ? 'Select again to undo' : 'Awaiting a decision'}</small>
         </div>
       </section>)}
-      {result.conflicts?.map(conflict => <section className="decision-box" key={conflict.key}>
+      {result.conflicts?.map(conflict => <section className="decision-box" data-pending={!conflict.selected} key={conflict.key}>
         <strong>{conflict.selected ? 'Decision recorded' : 'Conflicting instructions'} · {conflict.options[0].category}</strong>
         <p>Choose the instruction that applies. The other evidence stays in the history.</p>
         {conflict.options.map(option => <button className="decision-option" key={option.id}

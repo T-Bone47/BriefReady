@@ -5,7 +5,9 @@ import { applyReplyEvidence, matchClientReply } from '../../server/src/replyRevi
 import { inspectReview, draftNotice } from '../../server/src/intelligence';
 import { ReviewHealth } from './ReviewHealth';
 import { EvidenceTrail } from './EvidenceTrail';
-import { WorkflowRail } from './WorkflowRail';
+import { statusNames, statuses } from './IntakeView';
+import { Findings } from './Findings';
+import { findings, matches, type Filter } from '../engine/findings';
 import { saveProject, type Snapshot } from './Projects';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -24,8 +26,7 @@ import {
   RotateCcw,
   Trash2,
   Plus,
-  PenLine,
-  Check,
+  ChevronDown,
   Reply,
   GitCompare,
   ClipboardCheck,
@@ -33,16 +34,14 @@ import {
 import type {
   AcceptanceCheck,
   AnalysisResult,
-  RequirementStatus,
   ScopeComparisonResult,
 } from '../types/brief';
 import { OriginalRequestPanel } from './OriginalRequestPanel';
 import { ClientReplyPanel } from './ClientReplyPanel';
 import { ScopeComparePanel } from './ScopeComparePanel';
 import { AcceptanceChecksPanel } from './AcceptanceChecksPanel';
-import { statusNames, statuses } from './IntakeView';
 import { PrintOptions, ReportPrint, HandoverPrint } from './ReportPrint';
-import { isOpen, readiness } from '../../server/src/audit';
+import { readiness } from '../../server/src/audit';
 import { generateAcceptanceChecks } from '../../server/src/acceptance';
 import { reportName, formatExport, exclusions, taskDetail } from '../engine/export';
 
@@ -64,6 +63,11 @@ const tabs = [
   'Sign-off',
   'Checklist',
 ] as const;
+const stages = [
+  { name: 'Analysis', sections: tabs.slice(0, 2) },
+  { name: 'Clarification', sections: tabs.slice(2, 5) },
+  { name: 'Delivery', sections: tabs.slice(5) },
+];
 type Tab = (typeof tabs)[number];
 
 interface Props {
@@ -122,6 +126,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
     try {
       const next = applyRevision(result, diff);
       setResultState(next);
+      showFilter('open');
       recordReview({ ...diff, appliedAt: new Date().toISOString() });
       notify(next === result ? 'Decisions recorded. Scope unchanged.' : 'Approved changes applied to brief and sign-off checks.');
     } catch (error) { notify((error as Error).message); }
@@ -136,6 +141,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
 
   function updateResultWithReply(next: AnalysisResult) {
     setResultState(next);
+    showFilter('open');
   }
 
   function updateChecks(nextChecks: AcceptanceCheck[]) {
@@ -170,13 +176,29 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
       setAutosave(false);
     }
   }, [autosave, projectId, tour, initial, result, draftReply, revisedDraft, revisions, selectedVersion, tab]);
-  const [active, setActive] = useState(() =>
-    window.matchMedia('(max-width:900px)').matches
-      ? ''
-      : (initial.requirements.find((r) => r.span)?.id ?? ''),
-  );
-  const [editing, setEditing] = useState('');
-  const [filter, setFilter] = useState<RequirementStatus | 'blocked' | 'all'>('all');
+  const tools = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const menu = tools.current;
+    function dismiss(event: Event) {
+      if (menu?.open && !menu.contains(event.target as Node)) menu.open = false;
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || !menu?.open || menu.querySelector('dialog[open]')) return;
+      menu.open = false;
+      menu.querySelector('summary')?.focus();
+    }
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+      document.removeEventListener('keydown', escape);
+    };
+  }, []);
+
+  const [filterChoice, setFilter] = useState<Filter>('open');
+  const [chosen, setActive] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
   const [task, setTask] = useState('');
 
@@ -195,7 +217,18 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
   const selectable = questions.filter((q) => q.question.trim()).length;
   const allSelected = selected > 0 && selected === selectable;
   const completed = checklist.filter((c) => c.checked).length;
-  const remaining = requirements.filter((r) => r.guardVerified !== false && isOpen(r)).length;
+  const current = requirements.filter(r => matches(r, 'all'));
+  const remaining = current.filter(r => matches(r, 'open')).length;
+  const filter = requirements.some(r => matches(r, filterChoice)) ? filterChoice : 'all';
+  const rows = findings(requirements, filter);
+  const active = chosen === '' || requirements.some(r => r.id === chosen && matches(r, filter))
+    ? chosen ?? '' : rows[0]?.[0].id ?? '';
+
+  function showFilter(next: Filter) {
+    setFilter(next);
+    setActive(null);
+    setTrace('');
+  }
 
   function goTo(next: Tab) {
     setTrace('');
@@ -203,7 +236,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
     setTab(next);
     const nav = reportNav.current;
     if (nav) requestAnimationFrame(() => {
-      nav.querySelector('button[aria-pressed="true"]')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      nav.querySelector('.stage-sections button[aria-pressed="true"]')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
     });
     if (nav && nav.parentElement!.getBoundingClientRect().top < 0)
       nav.parentElement!.scrollIntoView({ block: 'start' });
@@ -247,13 +280,25 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
   }
 
   function openEvidence(id: string) {
+    const item = requirements.find(r => r.id === id);
+    if (!item) return;
     setTab('Evidence');
-    setFilter('all');
+    setTrace('');
+    if (!matches(item, filter)) setFilter(item.resolvedByReplyId ? 'resolved' : 'all');
     setActive(id);
     requestAnimationFrame(() => {
-      const row = document.getElementById(id);
+      const row = document.getElementById('finding-' + id);
       row?.focus({ preventScroll: true });
-      row?.scrollIntoView({ block: 'nearest' });
+      row?.parentElement?.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function reviewQuestion(id: string) {
+    goTo('Questions');
+    requestAnimationFrame(() => {
+      const field = document.getElementById('question-' + id);
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView({ block: 'center' });
     });
   }
 
@@ -277,35 +322,15 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
     }
   }
 
-  const evidenceStatus = (r: AnalysisResult['requirements'][number]) =>
-    r.guardVerified === false ? 'blocked' : r.status;
   const coverage = readiness(result);
   const diagnostics = inspectReview(result);
-  const counts = statuses
-    .map((status) => ({
-      status,
-      count: requirements.filter((r) => evidenceStatus(r) === status && !r.resolvedByReplyId).length,
-    }))
-    .filter((x) => x.count);
-
   const isQuestion = tab === 'Questions';
   const addValue = isQuestion ? question : task;
 
-  const railStep =
-    tab === 'Evidence'
-      ? 2
-      : tab === 'Project brief' || tab === 'Questions'
-        ? 3
-        : tab === 'Client reply'
-          ? 4
-          : tab === 'Scope diff'
-            ? 5
-            : 6;
-
   const tabCounts = [
-    requirements.length,
+    current.length,
     briefFields.length,
-    questions.length,
+    selectable,
     acceptedReplyCount,
     diffChangeCount,
     acceptanceChecks.length,
@@ -346,146 +371,269 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
     requestAnimationFrame(() => document.querySelector('.tour-guide')?.scrollIntoView({block:'start'}));
   }
 
+  const needed = coverage.rows.length - coverage.settled;
+  const headline = needed
+    ? needed + (needed === 1 ? ' decision' : ' decisions') + ' needed before kickoff'
+    : 'All five kickoff decisions confirmed';
+  const missing = coverage.rows
+    .filter((row) => row.state !== 'Confirmed')
+    .map((row) => (row.name === 'Definition of done' ? 'sign-off criteria' : row.name.toLowerCase()));
+  const guidance = needed
+    ? 'Confirm ' +
+      (missing.length > 1 ? missing.slice(0, -1).join(', ') + ' and ' : '') +
+      missing[missing.length - 1] +
+      '.'
+    : diagnostics.blocked
+      ? 'Review the flags before sign-off.'
+      : remaining
+        ? 'Clarify the remaining details with your client.'
+        : coverage.recommendation;
+  const unresolved = result.replyEvidence?.some(
+    (rec) => !rec.revision && rec.proposals.some((p) => p.decision === 'pending'),
+  );
+  const reviewAnswers = unresolved || diagnostics.pending > 0 || diagnostics.conflicts > 0;
+  function showPendingAnswer() {
+    if (tab !== 'Client reply') goTo('Client reply');
+    requestAnimationFrame(() => {
+      const pending = document.querySelector<HTMLElement>(
+        '.reply-controls [data-pending=true], .r3-reply-round .decision-pending',
+      );
+      pending?.scrollIntoView({ block: 'center' });
+      pending
+        ?.querySelector<HTMLElement>('select, button:not(:disabled)')
+        ?.focus({ preventScroll: true });
+    });
+  }
+  function nextAction(): [string, () => void] {
+    switch (tab) {
+      case 'Evidence':
+      case 'Project brief':
+        if (reviewAnswers) return ['Review client answers', showPendingAnswer];
+        if (selectable)
+          return [
+            'Review ' + selectable + (selectable === 1 ? ' question' : ' questions'),
+            () => goTo('Questions'),
+          ];
+        if (tab === 'Evidence') return ['Review project brief', () => goTo('Project brief')];
+        return ['Review sign-off', () => goTo('Sign-off')];
+      case 'Questions':
+        return selected
+          ? ['Preview client message', () => messageDialog.current?.showModal()]
+          : ['Open client reply', () => goTo('Client reply')];
+      case 'Client reply':
+        if (reviewAnswers) return ['Review pending answers', showPendingAnswer];
+        if (!acceptedReplyCount)
+          return [
+            'Enter client reply',
+            () => document.querySelector<HTMLTextAreaElement>('.reply-controls textarea')?.focus(),
+          ];
+        return ['Review updated brief', () => goTo('Project brief')];
+      case 'Scope diff':
+        return ['Review sign-off', () => goTo('Sign-off')];
+      case 'Sign-off':
+        return ['Open checklist', () => goTo('Checklist')];
+      case 'Checklist':
+        return ['Copy full report', () => copy(packet)];
+    }
+  }
+  const [actionLabel, act] = nextAction();
+
   return (
-    <main className="wrap report">
-      <WorkflowRail step={railStep} />
-      <section className="sheet report-title">
-        <div className="row report-meta">
-          <h1 tabIndex={-1}>
-            Scope review <span> / {result.requestId}</span>{' '}
-            <span>
-              · Reviewed at{' '}
+    <main className="wrap report review">
+      <section className="report-title">
+        <div className="review-meta">
+          <span>
+            Scope review <span>/ {result.requestId}</span>
+            <time dateTime={result.analyzedAt}>
+              {' '}
+              ·{' '}
               {new Date(result.analyzedAt).toLocaleTimeString([], {
                 hour: '2-digit',
                 minute: '2-digit',
               })}
-            </span>
-          </h1>
-          <div className="review-links">
-            {!tour && <button className="back save-toggle" aria-pressed={autosave} onClick={() => {
-              if (autosave || confirm('Save this review, client messages, notes and future edits in this browser? Storage is unencrypted. Avoid shared devices. Delete saved reviews from Projects.')) setAutosave(!autosave);
-            }}>{autosave ? 'Autosave on' : 'Enable autosave'}</button>}
-            <button
-              className="back"
-              aria-expanded={compare}
-              aria-controls="comparison"
-              onClick={() => setCompare(!compare)}
+            </time>
+          </span>
+          <button onClick={leave}>
+            <ArrowLeft size={15} />
+            {tour ? 'Exit demo' : 'Edit request'}
+          </button>
+          <details ref={tools} className="review-tools">
+            <summary>
+              Report tools <ChevronDown size={14} />
+            </summary>
+            <div
+              className="review-links"
+              onClick={(e) => {
+                if (
+                  (e.target as HTMLElement).closest('button') &&
+                  !tools.current?.querySelector('dialog[open]') &&
+                  tools.current
+                ) {
+                  tools.current.open = false;
+                  tools.current.querySelector('summary')?.focus();
+                }
+              }}
             >
-              <Columns2 size={16} />
-              Before &amp; after
-            </button>
-            {!tour && <button className="back" onClick={exportProject}>
-              <Download size={15}/> Export project
-            </button>}
-            <button className="back" onClick={leave}>
-              <ArrowLeft size={16} />
-              {tour ? 'Exit demo' : 'Edit request'}
-            </button>
-          </div>
-        </div>
-        <p>
-          <span className="score-dial">
-            <svg viewBox="0 0 80 80" aria-hidden="true">
-              <circle cx="40" cy="40" r="35" />
-              <circle
-                cx="40"
-                cy="40"
-                r="35"
-                pathLength="100"
-                strokeDasharray={coverage.percent + ' 100'}
+              <span className="mobile-report-id">Review {result.requestId}</span>
+              {!tour && (
+                <button
+                  className="back save-toggle"
+                  aria-pressed={autosave}
+                  onClick={() => {
+                    if (
+                      autosave ||
+                      confirm(
+                        'Save this review, client messages, notes and future edits in this browser? Storage is unencrypted. Avoid shared devices. Delete saved reviews from Projects.',
+                      )
+                    )
+                      setAutosave(!autosave);
+                  }}
+                >
+                  {autosave ? 'Autosave on' : 'Enable autosave'}
+                </button>
+              )}
+              <button
+                className="back"
+                aria-expanded={compare}
+                aria-controls="comparison"
+                onClick={() => setCompare(!compare)}
+              >
+                <Columns2 size={16} />
+                Before &amp; after
+              </button>
+              {!tour && (
+                <button className="back" onClick={exportProject}>
+                  <Download size={15} /> Export project
+                </button>
+              )}
+              <button
+                className="quote-rate"
+                onClick={() => {
+                  setTab('Evidence');
+                  const guard = document.querySelector<HTMLDetailsElement>('details.guard');
+                  if (guard) {
+                    guard.open = true;
+                    requestAnimationFrame(() => {
+                      guard.querySelector('summary')?.focus({ preventScroll: true });
+                      guard.scrollIntoView({ block: 'nearest' });
+                    });
+                  }
+                }}
+              >
+                <ShieldCheck size={16} />
+                {result.quoteGuardLog.length
+                  ? 'Quote Guard · ' + result.quotePassRate + '% matched'
+                  : 'No quotes to verify'}
+              </button>
+              <PrintOptions
+                result={result}
+                includeEvidence={includeEvidence}
+                onEvidence={setIncludeEvidence}
+                onTitle={(projectTitle) => setResult({ ...result, projectTitle })}
               />
-            </svg>
-            <b>{coverage.percent}%</b>
-          </span>
-          <span>
-            <strong>{coverage.settled} of 5 kickoff decisions confirmed</strong>
-            {diagnostics.blocked && coverage.percent === 100 ? 'Review the flagged decisions before committing.' : coverage.recommendation}
-          </span>
-        </p>
-        <div className="buttons">
-          <button
-            className="quote-rate"
-            onClick={() => {
-              if (window.matchMedia('(max-width:900px)').matches) setTab('Evidence');
-              const guard = document.querySelector<HTMLDetailsElement>('details.guard');
-              if (guard) {
-                guard.open = true;
-                requestAnimationFrame(() => {
-                  guard.querySelector('summary')?.focus({ preventScroll: true });
-                  guard.scrollIntoView({ block: 'nearest' });
-                });
-              }
-            }}
-          >
-            <ShieldCheck size={16} />
-            {result.quoteGuardLog.length
-              ? 'Quote Guard · ' + result.quotePassRate + '% matched'
-              : 'No quotes to verify'}
-          </button>
-          <PrintOptions
-            result={result}
-            includeEvidence={includeEvidence}
-            onEvidence={setIncludeEvidence}
-            onTitle={(projectTitle) => setResult({ ...result, projectTitle })}
-          />
-          <button className="secondary" onClick={download}>
-            <Download size={16} />
-            Markdown
-          </button>
-          <button className="primary" onClick={() => copy(packet)}>
-            <Copy size={16} />
-            Copy report
-          </button>
+              <button className="secondary" onClick={download}>
+                <Download size={16} />
+                Markdown
+              </button>
+              <button className="secondary" onClick={() => copy(packet)}>
+                <Copy size={16} />
+                Copy report
+              </button>
+            </div>
+          </details>
         </div>
-        <div className="distribution" aria-hidden="true">
-          {counts.map(({ status, count }) => (
-            <i key={status} className={status} style={{ flexGrow: count }} />
-          ))}
+        <div className="review-headline" aria-live="polite">
+          <h1 tabIndex={-1}>{headline}</h1>
+          <div className="summary-counts">{guidance}</div>
         </div>
-        <div className="summary-counts">
-          {counts.map(({ status, count }) => (
-            <span key={status} className={status}>
-              <i />
-              {count} {statusNames[status]}
-            </span>
-          ))}
-          <span>
-            {remaining} open · {questions.length} {questions.length === 1 ? 'question' : 'questions'}
-            {acceptedReplyCount > 0 ? ` · ${acceptedReplyCount} reply answers accepted` : ''}
-          </span>
+        <div className="action-dock">
+          <button className="primary" onClick={act}>
+            {actionLabel} <ArrowRight size={18} />
+          </button>
         </div>
       </section>
       <ReviewHealth result={result} review={diagnostics} navigate={goTo} />
-      {diagnostics.pending > 0 && <div className="notice conflict-banner">
-        {diagnostics.pending} dependent {diagnostics.pending === 1 ? 'feature needs' : 'features need'} review.
-        <button className="secondary" onClick={() => { goTo('Client reply'); requestAnimationFrame(() => document.querySelector('.dependency')?.scrollIntoView({block:'center'})); }}>Review dependencies</button>
-      </div>}
-      {result.conflicts?.some(c => !c.selected) && <div className="notice conflict-banner" role="alert">
-        Conflicting instructions need review before sign-off.
-        <button className="secondary" onClick={() => { goTo('Client reply'); requestAnimationFrame(() => document.querySelector('.decision-box')?.scrollIntoView({block:'center'})); }}>Resolve conflicts</button>
-      </div>}
-      {saveError && <p role="alert" className="notice">Autosave failed. Export your work before leaving or free browser storage and retry.</p>}
-      {guided && <div className="tour-guide" aria-live="polite">
-        <div>
-          <b>Round 3 walkthrough · {guideStep} of 3 · Local demo</b>
-          <p>{guideStep === 1
-            ? (matchedReply ? 'Inspect each quote below. Accept or reject individual answers, or accept the remaining sample answers to update readiness.' : 'Match a sample client reply to the missing decisions in this five-word request.')
-            : guideStep === 2
-              ? 'Compare the revision with accepted answers. Review the change cards below before applying the remaining sample changes.'
-              : 'Record sample results or mark checks yourself. Choose Handover PDF below to review the issues before sign-off.'}</p>
+      {diagnostics.pending > 0 && (
+        <div className="notice conflict-banner">
+          {diagnostics.pending} dependent {diagnostics.pending === 1 ? 'feature needs' : 'features need'}{' '}
+          review.
+          <button
+            className="secondary"
+            onClick={() => {
+              goTo('Client reply');
+              requestAnimationFrame(() =>
+                document.querySelector('.dependency')?.scrollIntoView({ block: 'center' }),
+              );
+            }}
+          >
+            Review dependencies
+          </button>
         </div>
-        <button className="primary" onClick={advanceGuide}>
-          {guideStep === 1 ? tab !== 'Client reply' ? 'Return to replies' : !matchedReply ? 'Match sample reply'
-            : matchedReply.proposals.some(p => p.decision === 'pending') ? 'Accept remaining' : 'Review revisions'
-            : guideStep === 2 ? scopeComparison ? (!scopeComparison.appliedAt && scopeComparison.items.some(i => i.kind !== 'unchanged') ? 'Approve remaining & apply' : 'Review sign-off') : 'Compare revision'
-            : hasDecision || !acceptanceChecks.length ? 'Finish demo' : 'Try sample results'}
-          <ArrowRight size={16}/>
-        </button>
-      </div>}
+      )}
+      {result.conflicts?.some((c) => !c.selected) && (
+        <div className="notice conflict-banner" role="alert">
+          Conflicting instructions need review before sign-off.
+          <button
+            className="secondary"
+            onClick={() => {
+              goTo('Client reply');
+              requestAnimationFrame(() =>
+                document.querySelector('.decision-box')?.scrollIntoView({ block: 'center' }),
+              );
+            }}
+          >
+            Resolve conflicts
+          </button>
+        </div>
+      )}
+      {saveError && (
+        <p role="alert" className="notice">
+          Autosave failed. Export your work before leaving or free browser storage and retry.
+        </p>
+      )}
+      {guided && (
+        <div className="tour-guide" aria-live="polite">
+          <div>
+            <b>Round 3 walkthrough · {guideStep} of 3 · Local demo</b>
+            <p>
+              {guideStep === 1
+                ? matchedReply
+                  ? 'Inspect each quote below. Accept or reject individual answers, or accept the remaining sample answers to update readiness.'
+                  : 'Match a sample client reply to the missing decisions in this five-word request.'
+                : guideStep === 2
+                  ? 'Compare the revision with accepted answers. Review the change cards below before applying the remaining sample changes.'
+                  : 'Record sample results or mark checks yourself. Choose Handover PDF below to review the issues before sign-off.'}
+            </p>
+          </div>
+          <button className="primary" onClick={advanceGuide}>
+            {guideStep === 1
+              ? tab !== 'Client reply'
+                ? 'Return to replies'
+                : !matchedReply
+                  ? 'Match sample reply'
+                  : matchedReply.proposals.some((p) => p.decision === 'pending')
+                    ? 'Accept remaining'
+                    : 'Review revisions'
+              : guideStep === 2
+                ? scopeComparison
+                  ? !scopeComparison.appliedAt &&
+                    scopeComparison.items.some((i) => i.kind !== 'unchanged')
+                    ? 'Approve remaining & apply'
+                    : 'Review sign-off'
+                  : 'Compare revision'
+                : hasDecision || !acceptanceChecks.length
+                  ? 'Finish demo'
+                  : 'Try sample results'}
+            <ArrowRight size={16} />
+          </button>
+        </div>
+      )}
       {tour && !guided && (
         <div className="tour-guide" aria-live="polite">
           <div>
-            <b>Interactive demo · {tabs.indexOf(tab) + 1} of {tabs.length}</b>
+            <b>
+              Interactive demo · {tabs.indexOf(tab) + 1} of {tabs.length}
+            </b>
             <p>
               {
                 [
@@ -534,15 +682,13 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
         <div>
           <h2>Scope findings</h2>
           {statuses.map((status) => {
-            const matches = requirements.filter(
-              (r) => evidenceStatus(r) === status && !r.resolvedByReplyId,
-            );
-            return matches.length ? (
+            const matched = current.filter((r) => matches(r, status));
+            return matched.length ? (
               <div className={'compare-row ' + status} key={status}>
                 <b>
-                  {matches.length} {statusNames[status]}
+                  {matched.length} {statusNames[status]}
                 </b>
-                <span>{matches.map((r) => r.sourceQuote || r.category).join(' · ')}</span>
+                <span>{matched.map((r) => r.sourceQuote || r.category).join(' · ')}</span>
               </div>
             ) : null;
           })}
@@ -582,30 +728,40 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
         </div>
       )}
       <div className="workspace" data-view={tab}>
-        <div ref={reportNav} className="tabs r3-tabs" role="group" aria-label="Report sections">
-          {tabs.map((name, index) => {
-            const Icon = tabIcons[index];
-            const count = tabCounts[index];
+        <div ref={reportNav} className="stage-nav" role="group" aria-label="Report sections">
+          {stages.map(({ name, sections }) => {
+            const here = sections.includes(tab);
             return (
-              <button
-                title={name}
-                key={name}
-                aria-label={name}
-                aria-pressed={tab === name}
-                onClick={() => goTo(name)}
-              >
-                <Icon size={16} aria-hidden="true" />
-                <span>
-                  {name === 'Project brief' ? (
-                    <>
-                      <span className="long-label">Project </span>brief
-                    </>
-                  ) : (
-                    name
-                  )}
-                </span>
-                {(count > 0 || index < 3 || index >= 5) && <small>({count})</small>}
-              </button>
+              <div key={name} className="stage" data-current={here}>
+                <span className="stage-name">{name}</span>
+                <button
+                  className="stage-picker"
+                  aria-pressed={here}
+                  onClick={() => goTo(here ? tab : sections[0])}
+                >
+                  {name}
+                </button>
+                <div role="group" aria-label={name} className="stage-sections">
+                  {sections.map((section) => {
+                    const index = tabs.indexOf(section);
+                    const Icon = tabIcons[index];
+                    const count = tabCounts[index];
+                    return (
+                      <button
+                        key={section}
+                        title={section}
+                        aria-label={section}
+                        aria-pressed={tab === section}
+                        onClick={() => goTo(section)}
+                      >
+                        <Icon size={15} aria-hidden="true" />
+                        {section}
+                        {(count > 0 || index < 3 || index >= 5) && <small>{count}</small>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
         </div>
@@ -617,195 +773,21 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
           select={openEvidence}
         />
         <section key={tab} className="sheet output">
-          {(tab === 'Evidence' || tab === 'Sign-off') && <EvidenceTrail result={result} inspect={openEvidence} />}
+          {tab === 'Sign-off' && <EvidenceTrail result={result} inspect={openEvidence} />}
           {tab === 'Evidence' && (
             <>
-              <div className="filters">
-                {(
-                  [
-                    'all',
-                    ...statuses.filter((s) => s !== 'excluded' || exclusions(result).length),
-                    ...(result.rejectedQuoteCount ? ['blocked' as const] : []),
-                  ] as const
-                ).map((s) => (
-                  <button
-                    key={s}
-                    className={s}
-                    aria-pressed={s === filter}
-                    onClick={() => {
-                      setFilter(s);
-                      setActive('');
-                    }}
-                  >
-                    {s === 'all' ? 'All' : s === 'blocked' ? 'Blocked' : statusNames[s]}{' '}
-                    {requirements.filter((r) => s === 'all' || evidenceStatus(r) === s).length}
-                  </button>
-                ))}
-              </div>
-              {!requirements.some((r) => filter === 'all' || evidenceStatus(r) === filter) && (
-                <p>No matching items.</p>
-              )}
-              {requirements
-                .filter((r) => filter === 'all' || evidenceStatus(r) === filter)
-                .map((r) => (
-                  <article
-                    onClick={(e) => {
-                      if (!(e.target as HTMLElement).closest('button,input')) setActive(r.id);
-                    }}
-                    tabIndex={-1}
-                    key={r.id}
-                    id={r.id}
-                    onPointerEnter={(e) => {
-                      if (e.pointerType === 'mouse' && r.span && r.sourceOrigin !== 'reply')
-                        setTrace(r.id);
-                    }}
-                    onPointerLeave={() => setTrace('')}
-                    onFocus={() => {
-                      if (r.span && r.sourceOrigin !== 'reply') setTrace(r.id);
-                    }}
-                    onBlur={() => setTrace('')}
-                    className={
-                      (active === r.id ? 'focused ' : '') +
-                      (r.resolvedByReplyId ? 'r3-resolved-card' : '')
-                    }
-                  >
-                    <div className="row">
-                      <b>
-                        {r.category}
-                        {r.sourceOrigin === 'reply' && (
-                          <span className="r3-origin-tag">Client reply</span>
-                        )}
-                        {r.resolvedByReplyId && (
-                          <span className="r3-origin-tag resolved">Resolved by reply</span>
-                        )}
-                      </b>
-                      <span className={'badge ' + r.status}>
-                        {r.guardVerified === false ? 'Blocked' : statusNames[r.status]}
-                      </span>
-                    </div>
-                    {r.sourceQuote && (
-                      <button
-                        className={'quote ' + r.status}
-                        title="Inspect quote evidence"
-                        onClick={() => {
-                          if (active === r.id) setActive('');
-                          requestAnimationFrame(() => setActive(r.id));
-                          requestAnimationFrame(() =>
-                            document.querySelector('.source-text')?.scrollIntoView({ block: 'nearest' }),
-                          );
-                        }}
-                      >
-                        “{r.sourceQuote}”
-                      </button>
-                    )}
-                    <p>{r.reason}</p>
-                    {r.guardVerified && r.span && (
-                      <div className="note">
-                        {editing === r.id ? (
-                          <input
-                            aria-label="Reviewer note"
-                            autoFocus
-                            value={r.editedByUser ? r.text : ''}
-                            onChange={(e) =>
-                              setResult({
-                                ...result,
-                                requirements: requirements.map((x) =>
-                                  x === r
-                                    ? {
-                                        ...x,
-                                        text: e.target.value,
-                                        editedByUser: !!e.target.value.trim(),
-                                      }
-                                    : x,
-                                ),
-                              })
-                            }
-                          />
-                        ) : r.editedByUser ? (
-                          <span>Reviewer note · {r.text}</span>
-                        ) : null}
-                        <button
-                          aria-label={editing === r.id ? 'Save note' : 'Edit reviewer note'}
-                          onClick={() => setEditing(editing === r.id ? '' : r.id)}
-                        >
-                          {editing === r.id ? <Check size={15} /> : <PenLine size={14} />}
-                        </button>
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      className="proof-trigger"
-                      aria-expanded={active === r.id}
-                      aria-controls={'proof-' + r.id}
-                      onClick={() => setActive(active === r.id ? '' : r.id)}
-                    >
-                      <ShieldCheck size={15} />
-                      {active === r.id
-                        ? 'Hide details'
-                        : r.guardVerified === false
-                          ? 'Why blocked?'
-                          : r.span
-                            ? 'Check source'
-                            : 'Why missing?'}
-                    </button>
-                    <div className="proof" id={'proof-' + r.id} hidden={active !== r.id}>
-                      {r.span && r.guardVerified ? (
-                        (() => {
-                          const sourceText =
-                            r.sourceOrigin === 'reply'
-                              ? (result.replyEvidence?.find((rec) => rec.id === r.sourceReplyId)
-                                  ?.replyText ?? '')
-                              : result.originalRequest;
-                          return (
-                            <>
-                              <strong>
-                                {r.sourceOrigin === 'reply' ? 'Client reply match' : 'Exact match'} ·
-                                characters {r.span.start + 1}–{r.span.end}
-                              </strong>
-                              <blockquote>
-                                {r.span.start > 45 ? '…' : ''}
-                                {sourceText.slice(Math.max(0, r.span.start - 45), r.span.start)}
-                                <mark className={r.status}>{r.sourceQuote}</mark>
-                                {sourceText.slice(r.span.end, r.span.end + 45)}
-                                {r.span.end + 45 < sourceText.length ? '…' : ''}
-                              </blockquote>
-                              <div>
-                                {r.status === 'excluded'
-                                  ? 'This boundary stays out of the deliverables.'
-                                  : r.status === 'confirmed'
-                                    ? r.sourceOrigin === 'reply'
-                                      ? 'Accepted from the client reply and merged into the brief.'
-                                      : 'Included in the initial brief. Check the meaning in context.'
-                                    : 'The wording matches, but the decision needs clarification.'}
-                              </div>
-                            </>
-                          );
-                        })()
-                      ) : r.guardVerified === false ? (
-                        <>
-                          <strong>Quote Guard blocked this claim</strong>
-                          <div>
-                            “{result.quoteGuardLog.find((q) => q.itemId === r.id)?.claimedQuote}” has no
-                            exact match in the request. It is left out of the brief.
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <strong>
-                            {r.resolvedByReplyId
-                              ? 'Resolved by accepted client reply'
-                              : 'No supporting text'}
-                          </strong>
-                          <div>
-                            {r.resolvedByReplyId
-                              ? 'This gap was open in the original request and has since been answered by an accepted client reply.'
-                              : 'The original request leaves this decision open. Check it with the client before estimating.'}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </article>
-                ))}
+              <Findings
+                rows={rows}
+                result={result}
+                setResult={setResult}
+                active={active}
+                filter={filter}
+                changeFilter={showFilter}
+                expand={setActive}
+                trace={setTrace}
+                ask={reviewQuestion}
+              />
+              <EvidenceTrail result={result} inspect={openEvidence} />
               <button className="primary next" onClick={() => goTo('Project brief')}>
                 Review brief <ArrowRight size={16} />
               </button>
@@ -876,8 +858,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
                                 ...x,
                                 value: e.target.value,
                                 editedByUser:
-                                  e.target.value !==
-                                  baselineFields.find((f) => f.id === x.id)?.value,
+                                  e.target.value !== baselineFields.find((f) => f.id === x.id)?.value,
                               }
                             : x,
                         ),
@@ -961,8 +942,11 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
                 </div>
               </dialog>
               {!!result.answeredQuestions?.length && (
-                <details className="answered"><summary>{result.answeredQuestions.length} answered by the client</summary>
-                  {result.answeredQuestions.map(q => <p key={q.id}>{q.question}</p>)}
+                <details className="answered">
+                  <summary>{result.answeredQuestions.length} answered by the client</summary>
+                  {result.answeredQuestions.map((q) => (
+                    <p key={q.id}>{q.question}</p>
+                  ))}
                 </details>
               )}
               {!questions.length && <p>No open questions. Add any follow-ups below.</p>}
@@ -981,10 +965,20 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
                     }
                   />
                   <label>
-                    <b>{q.linkedGap}</b> <small> · {q.priority === 'high' ? 'Blocking' : q.priority === 'optional' ? 'Optional' : 'Important'}</small>
+                    <b>{q.linkedGap}</b>{' '}
+                    <small>
+                      {' '}
+                      ·{' '}
+                      {q.priority === 'high'
+                        ? 'Blocking'
+                        : q.priority === 'optional'
+                          ? 'Optional'
+                          : 'Important'}
+                    </small>
                     {q.editedByUser && <small> · Edited</small>}
                     <textarea
                       rows={2}
+                      id={'question-' + q.id}
                       value={q.question}
                       onChange={(e) =>
                         setResult({
@@ -1021,7 +1015,11 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
           )}
 
           {tab === 'Client reply' && (
-            <ClientReplyPanel provider={provider} reviewOnline={reviewOnline} draftReply={draftReply} setDraftReply={setDraftReply}
+            <ClientReplyPanel
+              provider={provider}
+              reviewOnline={reviewOnline}
+              draftReply={draftReply}
+              setDraftReply={setDraftReply}
               result={result}
               onUpdate={updateResultWithReply}
               notify={notify}
@@ -1045,7 +1043,8 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
           )}
 
           {tab === 'Sign-off' && (
-            <AcceptanceChecksPanel print={() => setHandover('handover')}
+            <AcceptanceChecksPanel
+              print={() => setHandover('handover')}
               result={result}
               checks={acceptanceChecks}
               onChangeChecks={updateChecks}
@@ -1149,7 +1148,13 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
           )}
         </section>
       </div>
-      {handover === 'change' && scopeComparison ? <ChangePrint result={result} diff={scopeComparison} /> : handover ? <HandoverPrint result={result} /> : <ReportPrint result={result} includeEvidence={includeEvidence} />}
+      {handover === 'change' && scopeComparison ? (
+        <ChangePrint result={result} diff={scopeComparison} />
+      ) : handover ? (
+        <HandoverPrint result={result} />
+      ) : (
+        <ReportPrint result={result} includeEvidence={includeEvidence} />
+      )}
     </main>
   );
 }
