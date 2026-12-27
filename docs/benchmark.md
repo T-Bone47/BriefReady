@@ -4,7 +4,7 @@ Run `npm --prefix server run benchmark` from the repository root after installin
 
 ## What the results mean
 
-These 150 synthetic cases are regression tests. Their labels have not been independently reviewed by a human. The examples were used during development, including to fix a case where “login page” obscured a separate login exclusion. A passing score only describes this set. It cannot establish real-world accuracy, language coverage, or provider quality.
+These 200 synthetic cases are regression tests. Their labels have not been independently reviewed by a human. The examples were used during development, including to fix a case where “login page” obscured a separate login exclusion. A passing score only describes this set. It cannot establish real-world accuracy, language coverage, or provider quality.
 
 | Group | Local result | What counts as a pass |
 | --- | ---: | --- |
@@ -23,10 +23,15 @@ These 150 synthetic cases are regression tests. Their labels have not been indep
 | Commercial terms | 10/10 | The target budget or payment schedule matches the expected field, including one tentative amount. |
 | Scope risk | 6/6 | The expected impact warning appears, or no warning for a repeat or a swap. The combined scenario also checks the earlier date, budget, dashboard and login dispute. |
 | Project files | 5/5 | Two round trips preserve the data. Unknown versions, damaged spans and unexpected keys are rejected. |
+| Unapproved amounts and payment terms | 20/20 | Check the exact amount or milestone in intake and follow-up. Accepting an unclear answer must leave the field unresolved. |
+| Conditional commitments | 18/18 | Check that dependent features, platforms and dates stay unclear in both paths and outside the brief. |
+| Explicit commitments | 12/12 | Positive controls check both paths, including clear facts adjacent to conditional clauses. |
 
-The clear cases yielded 40 matching field/quote pairs out of 40 predicted (precision) and 40 expected (recall). Across scored results, 270 of 270 active quotes matched their original or reply text at the recorded offsets. The quote count omits blocked, retired and resolved items and excludes the separate revision text in comparison cases. An exact match proves that words occurred. Interpretation still requires review.
+The clear cases yielded 40 matching field/quote pairs out of 40 predicted (precision) and 40 expected (recall). Across scored results, 329 of 329 active quotes matched their original or reply text at the recorded offsets. The quote count omits blocked, retired and resolved items and excludes the separate revision text in comparison cases. An exact match proves that words occurred. Interpretation still requires review.
 
-One local run averaged 3.88 ms per case for in-process extraction, case-specific review, project file checks and scoring before the source-span audit. Timing varies by machine. No network, model latency, page rendering, sign-off time or human review is included.
+The runner reports mean in-process time per case on each execution. Timing varies by machine. The benchmark excludes network latency, live provider quality, page rendering and human review.
+
+Use the [independent validation kit](validation/README.md) for separate human observations. Three sessions remain pending.
 
 ## Independent review protocol
 

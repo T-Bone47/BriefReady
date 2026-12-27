@@ -258,6 +258,8 @@ function clarify(category: RequirementCategory, items: RequirementItem[], fallba
       return (
         'The request mentions ' + phrases + '. What should we include and what should we leave out?'
       );
+    if (items.some(r => r.status === 'unclear' && r.reason.startsWith('This depends on a condition')))
+      return 'You mentioned ' + phrases + '. Which of these are approved for launch, and which still need approval?';
     const options = unclear.flatMap((s) => s.split(/\s+or\s+/i));
     if (options.length === 2 && options.every((s) => s.length < 50))
       return 'Should we include ' + short(options[0]) + ', ' + short(options[1]) + ', or both?';

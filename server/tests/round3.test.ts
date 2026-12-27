@@ -1,3 +1,4 @@
+import { lifecycle, projectHealth, projectImpact } from '../../src/engine/projectReview.js';
 import { findings, matches } from '../../src/engine/findings.js';
 import { readArchive, writeArchive } from '../src/archive.js';
 import { parseExtraction } from '../src/gemini.js';
@@ -586,4 +587,146 @@ test('A blocked quote is inspectable but never counts as an open or confirmed fi
   assert.equal(matches(blocked, 'confirmed'), false);
   assert.equal(matches(blocked, 'open'), false);
   assert.equal(matches(blocked, 'unclear'), false);
+});
+
+test('Exact quotes cannot confirm unapproved money or conditional features across intake and replies', () => {
+  const request =
+    "Build a website. We haven't approved the ₹80,000 budget yet. Use Stripe only if we approve payments.";
+  const model = [
+    { category: 'Budget', status: 'confirmed', sourceQuote: '₹80,000', reason: 'Exact amount.' },
+    {
+      category: 'Features & Logic',
+      status: 'confirmed',
+      sourceQuote: 'Stripe',
+      reason: 'Exact provider.',
+    },
+  ] as const;
+  const original = audit('Build a website.');
+  const reply = matchClientReply(original, request, 'approval', [...model]);
+  const applied = applyReplyEvidence(original, [
+    { ...reply, proposals: reply.proposals.map((p) => ({ ...p, decision: 'accepted' as const })) },
+  ]);
+  for (const result of [
+    audit(request),
+    parseExtraction(request, JSON.stringify({ requirements: model })),
+    applied,
+  ]) {
+    for (const quote of ['₹80,000', 'Stripe']) {
+      const hits = result.requirements.filter((r) => r.sourceQuote === quote);
+      assert.ok(hits.length && hits.every((r) => r.guardVerified && r.status === 'unclear'), quote);
+      assert.ok(!result.briefFields.some((f) => f.value.includes(quote)));
+      assert.ok(!generateAcceptanceChecks(result).some((check) => check.sourceQuote === quote));
+    }
+    assert.ok(inspectReview(result).blocked);
+  }
+  assert.equal(
+    audit(request).quoteGuardLog.find((r) => r.claimedQuote === 'Stripe')?.finalStatus,
+    'unclear',
+  );
+  assert.ok(audit(request).questions.some((q) => q.linkedGap === 'Budget'));
+});
+
+test('Permission checks respect clause boundaries and entire provider quotes', () => {
+  const text = 'Use Stripe only if finance agrees. Keep login. Approved budget ₹50,000.';
+  const result = parseExtraction(
+    text,
+    JSON.stringify({
+      requirements: [
+        {
+          category: 'Features & Logic',
+          status: 'confirmed',
+          sourceQuote: 'Use Stripe only if finance agrees',
+          reason: 'Named',
+        },
+      ],
+    }),
+  );
+  assert.equal(result.requirements[0].status, 'unclear');
+  const local = audit(text);
+  assert.equal(local.briefFields[2].value, 'login');
+  assert.equal(local.briefFields[8].value, '₹50,000');
+  const before = audit('Use Razorpay for checkout.');
+  const record = matchClientReply(before, 'Replace Razorpay with Stripe only if legal agrees.');
+  assert.ok(!record.proposals.some((p) => p.change || p.proposedStatus === 'confirmed'));
+  assert.ok(record.unmatched?.length);
+});
+
+test('Project health separates kickoff readiness, conflicts, test progress and retests', () => {
+  const original = audit(
+    'Build a website. Pages: Home and Contact. Add a booking form. We will provide copy. Launch by 10 May 2027. Done when the booking form sends an email.',
+  );
+  const checks = generateAcceptanceChecks(original);
+  assert.equal(readiness(original).settled, 5);
+  assert.equal(projectHealth({ ...original, acceptanceChecks: checks }).delivery, 'Testing pending');
+  const passed = checks.map((c) => ({ ...c, status: 'passed' as const }));
+  assert.equal(projectHealth({ ...original, acceptanceChecks: passed }).delivery, 'Ready for sign-off');
+  const failed = passed.map((c, i) => (i ? c : { ...c, status: 'failed' as const }));
+  assert.equal(projectHealth({ ...original, acceptanceChecks: failed }).delivery, 'Retest needed');
+  const reply = matchClientReply(original, 'Launch by 11 May 2027.');
+  reply.proposals.forEach((p) => (p.decision = 'accepted'));
+  const mixed = applyReplyEvidence({ ...original, acceptanceChecks: passed }, [reply]);
+  assert.equal(projectHealth(mixed).scope, 'Disputed');
+  assert.notEqual(projectHealth(mixed).delivery, 'Ready for sign-off');
+});
+
+test('A replacement traces the old quote, accepted work and current check without reviving old tests', () => {
+  const initial = audit('Build a website with Razorpay. Budget ₹30,000. Launch by 20 July 2027.');
+  const reply = matchClientReply(
+    initial,
+    'Replace Razorpay with Stripe and add a booking form. Same budget.',
+  );
+  reply.proposals.forEach((p) => (p.decision = 'accepted'));
+  const current = applyReplyEvidence(initial, [reply]);
+  const snapshot = projectImpact(current);
+  assert.ok(snapshot.retired.includes('Razorpay'));
+  assert.ok(snapshot.additions.includes('Stripe'));
+  assert.ok(snapshot.warnings.some((w) => w.includes('Budget unchanged')));
+  const events = lifecycle(current);
+  assert.ok(events.some((e) => e.quote === 'Razorpay' && e.state === 'retired' && !e.inspectId));
+  assert.ok(events.some((e) => e.quote === 'Stripe' && e.inspectId));
+  assert.ok(events.some((e) => e.quote.includes('Stripe') && e.checkId));
+  assert.ok(!events.some((e) => e.quote.includes('Razorpay') && e.checkId));
+  assert.ok(snapshot.affected.some((c) => c.sourceQuote === 'Stripe'));
+  const undo = applyReplyEvidence(current, []);
+  assert.deepEqual(projectImpact(undo).additions, []);
+  assert.deepEqual(projectImpact(undo).warnings, []);
+  assert.ok(!lifecycle(undo).some((e) => e.quote.includes('Stripe')));
+});
+
+test('Proposed changes stay separate and stale or rejected comparisons cannot inflate scope impact', () => {
+  const initial = audit('Build a website with login. Launch by 25 July 2027.');
+  const base = { ...initial, acceptanceChecks: generateAcceptanceChecks(initial) };
+  const diff = compareRevision(
+    base,
+    'Build a website with checkout. Launch by 20 July 2027.',
+    'approved',
+  );
+  const proposal = projectImpact(base, diff);
+  assert.ok(proposal.risks.some((r) => r.includes('5 days earlier')));
+  assert.ok(proposal.affected.some((c) => c.sourceQuote === 'login'));
+  assert.deepEqual(proposal.additions, []);
+  const rejected = projectImpact(base, {
+    ...diff,
+    items: diff.items.map((i) => ({ ...i, decision: 'rejected' })),
+  });
+  assert.deepEqual(rejected.risks, []);
+  assert.deepEqual(rejected.affected, []);
+  const stale = projectImpact(base, { ...diff, baselineKey: 'another version' });
+  assert.ok(stale.stale);
+  assert.deepEqual(stale.proposed, []);
+});
+
+test('A conditional exclusion cannot withdraw a feature, including after accepting the reply', () => {
+  const original = audit('Build a website with login.');
+  const reply = matchClientReply(original, 'Remove login only if security agrees.');
+  assert.ok(reply.proposals.some((p) => p.proposedStatus === 'unclear'));
+  assert.ok(!reply.proposals.some((p) => p.proposedStatus === 'excluded'));
+  reply.proposals.forEach((p) => (p.decision = 'accepted'));
+  const revised = applyReplyEvidence(original, [reply]);
+  assert.equal(revised.briefFields[2].value, 'login');
+  assert.ok(revised.briefFields[2].isUnresolved);
+  assert.equal(
+    audit('Remove login.').requirements.find((r) => r.sourceQuote === 'Remove login')?.status,
+    'excluded',
+  );
 });

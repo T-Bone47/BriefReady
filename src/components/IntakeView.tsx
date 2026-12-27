@@ -148,7 +148,7 @@ export function IntakeView({
               Try interactive demo
             </button>{' '}
             <button className="try-demo fast-tour" disabled={loading} onClick={() => startTour(true)}>
-              <CirclePlay size={16} /> Round 3 walkthrough
+              <CirclePlay size={16} /> Round 3 walkthrough <small aria-hidden="true">90s</small>
             </button>
           </p>
         </div>

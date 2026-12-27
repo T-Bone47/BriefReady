@@ -29,7 +29,11 @@ When accepted replies disagree about a deadline or a supported feature, **Resolv
 
 In **Scope diff**, compare a complete revision against the original request or approved evidence. After replies change the scope, use the approved baseline for decisions. Approve or reject individual changes and apply the reviewed set. The change request PDF records the proposal and internal decisions. Client authorization is a separate step.
 
-Select **Round 3 walkthrough** to match a reply, accept answers, compare a revised request and try sample sign-off results. This separate three-step tour runs locally and leaves your input intact.
+Open **Project health** for kickoff decisions, scope stability and test results. Scope impact separates the current brief from proposed revisions and links to affected checks. Expand **Trace requirements to sign-off** in Evidence or Sign-off to follow a topic across the request, replies, revision decisions and current tests.
+
+Choose **Report tools → Client approval sheet** to preview a printable scope agreement. Unresolved terms or manual changes produce a discussion draft. The sheet excludes internal test notes and raw transcripts. A signature line is for the client to complete separately. Scope approval and delivery acceptance are distinct.
+
+Select **Round 3 walkthrough** to match a reply, accept answers, compare a revised request and try sample sign-off results. This roughly 90-second, three-step tour runs locally and leaves your input intact.
 
 1. **Client reply review (`Client reply` tab).** Paste a client’s follow-up message and match exact Quote-Guard-verified quotes to open questions. Accept or reject each proposed answer individually. Accepted answers update the editable brief, recalculate the kickoff readiness score, sync new deliverables into Sign-off checks, and keep both the original request and client reply visible as evidence.
 2. **Scope comparison (`Scope diff` tab & `POST /api/compare`).** Compare the original request with a revised version to highlight **added**, **changed**, and **removed** requirements—explicitly flagging **deadline changes**—with verbatim source excerpts from both versions and one-click Markdown change-summary export.
@@ -63,7 +67,7 @@ Paste this follow-up in **Client reply** and match the quotes.
 
 Relative dates require a single, complete confirmed date and an explicit direction and number of calendar days or weeks. Calculations are labeled separately from client quotes. Check business days, implied references, unfamiliar currencies and indirect requests manually. Scope risk indicators are prompts for review and cannot estimate the cost of an addition.
 
-See [the 150-case local benchmark](docs/benchmark.md) for the test inputs, metrics and limitations.
+See [the 200-case local benchmark](docs/benchmark.md) for the test inputs, metrics and limitations. The [independent testing kit](docs/validation/README.md) includes participant tasks and blank observation sheets.
 
 ## How the review works
 

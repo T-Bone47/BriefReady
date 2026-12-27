@@ -1,3 +1,4 @@
+import { approvalConcern } from './contextReview.js';
 import type { Candidate } from './audit.js';
 
 // Keep the negation in the evidence. A single list is one quoted boundary.
@@ -30,6 +31,7 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
       .pop()!;
     const tail = text.slice(m.index! + m[0].length);
     return (
+      !approvalConcern(text, m.index!, m.index! + m[0].length) &&
       !ambiguousRemoval(prior + m[0]) &&
       !tentative.test(prior) &&
       !/^\s*(?:\?|is required|is needed|is necessary|unless\b)/i.test(tail)
@@ -60,7 +62,9 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
         .slice(0, text.indexOf(c.sourceQuote))
         .split(/[.!?;\n]/)
         .pop()!;
+      const start = text.indexOf(c.sourceQuote);
       const uncertain =
+        (c.status === 'excluded' && !!approvalConcern(text, start, start + c.sourceQuote.length)) ||
         tentative.test(c.sourceQuote) ||
         c.sourceQuote.includes('?') ||
         ambiguousRemoval(prior + c.sourceQuote);

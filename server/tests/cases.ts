@@ -196,3 +196,63 @@ export const archives = [
   ['Create a site with a contact form.', 'Add a blog.', 'bad span'],
   ['We need a landing page.', 'Please add checkout.', 'unexpected key'],
 ] as const;
+
+// Check both the original audit and the same wording as a follow-up.
+export const approvals = [
+  ["We haven't approved the ₹80,000 budget yet.", "₹80,000", "unclear"],
+  ["Finance hasn’t approved a budget of $3,500.", "$3,500", "unclear"],
+  ["The £990 budget is still awaiting approval.", "£990", "unclear"],
+  ["Budget EUR 400 is provisional.", "EUR 400", "unclear"],
+  ["We never agreed to the ₹72,000 budget.", "₹72,000", "unclear"],
+  ["Total price $225.50 is unconfirmed.", "$225.50", "unclear"],
+  ["Proposed budget ₹1,25,000.", "₹1,25,000", "unclear"],
+  ["Our $800 budget was rejected.", "$800", "unclear"],
+  ["Budget of €2,000 needs board approval.", "€2,000", "unclear"],
+  ["Cost £700 subject to approval.", "£700", "unclear"],
+  ["Budget is USD 650 if the grant arrives.", "USD 650", "unclear"],
+  ["Spend ₹42,000 only if legal agrees.", "₹42,000", "unclear"],
+  ["Budget cap ₹75,000 pending finance approval.", "₹75,000", "unclear"],
+  ["We didn't approve the $1,200 budget.", "$1,200", "unclear"],
+  ["Total fee INR 56000 is not yet approved.", "INR 56000", "unclear"],
+  ["Budget €900 hasn’t been approved.", "€900", "unclear"],
+  ["40% upfront is subject to funding.", "40% upfront", "unclear"],
+  ["We haven’t agreed on 20% on signing.", "20% on signing", "unclear"],
+  ["Deposit of $250 needs approval.", "Deposit of $250", "unclear"],
+  ["30% on delivery is tentative.", "30% on delivery", "unclear"],
+] as const;
+
+export const conditions = [
+  ["Use Stripe only if we approve payments.", "Stripe", "unclear"],
+  ["Add a booking form if we get funding.", "booking form", "unclear"],
+  ["Use PayPal unless legal objects.", "PayPal", "unclear"],
+  ["Include a blog subject to approval.", "blog", "unclear"],
+  ["Use Razorpay once finance approves.", "Razorpay", "unclear"],
+  ["Add analytics after client approval.", "analytics", "unclear"],
+  ["Include social login provided that the pilot succeeds.", "social login", "unclear"],
+  ["Add registration depending on our budget.", "registration", "unclear"],
+  ["Use Shopify contingent on funding.", "Shopify", "unclear"],
+  ["Launch by 3 May 2027 only if QA passes.", "by 3 May 2027", "unclear"],
+  ["The client hasn’t approved live chat.", "live chat", "unclear"],
+  ["Add subscriptions pending legal approval.", "subscriptions", "unclear"],
+  ["If approved, use WordPress.", "WordPress", "unclear"],
+  ["Add search if possible. Keep login.", "search", "unclear"],
+  ["Add a CMS only if the editor requests it.", "CMS", "unclear"],
+  ["Include dark mode pending sign-off.", "dark mode", "unclear"],
+  ["Add a newsletter signup, subject to approval.", "newsletter signup", "unclear"],
+  ["Use React if engineering agrees.", "React", "unclear"],
+] as const;
+
+export const commitments = [
+  ["Use Stripe for checkout.", "Stripe", "confirmed"],
+  ["Use PayPal. Add login only if approved.", "PayPal", "confirmed"],
+  ["We approved the ₹80,000 budget.", "₹80,000", "confirmed"],
+  ["Finance approved a budget of USD 340.25.", "USD 340.25", "confirmed"],
+  ["Confirmed budget £2,350.", "£2,350", "confirmed"],
+  ["Use Razorpay; the $700 budget is tentative.", "Razorpay", "confirmed"],
+  ["We need login. Analytics is provisional.", "login", "confirmed"],
+  ["Add live chat if approved. Keep search.", "search", "confirmed"],
+  ["We will pay 60% on delivery.", "60% on delivery", "confirmed"],
+  ["Add checkout and keep login.", "checkout", "confirmed"],
+  ["Use Shopify for the store.", "Shopify", "confirmed"],
+  ["Launch by 20 June 2027. A new CMS is conditional on approval.", "by 20 June 2027", "confirmed"],
+] as const;

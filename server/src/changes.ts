@@ -1,7 +1,7 @@
 import type { Candidate } from './audit.js';
 import type { AnalysisResult, ClientReplyRecord, ReplyProposal, RequirementItem } from './brief.js';
 import { featureNames } from './exclusions.js';
-import { invalidDate } from './contextReview.js';
+import { approvalConcern, invalidDate } from './contextReview.js';
 
 const money = String.raw`(?:(?:₹|\$|€|£|\b(?:INR|USD|EUR|GBP|Rs\.?)\s*)\s*\d(?:,?\d)*(?:\.\d+)?(?:\s*(?:k|lakh|crore|thousand|million)\b)?|\b\d(?:,?\d)*(?:\.\d+)?\s*(?:INR|USD|EUR|GBP|rupees|dollars|euros|pounds)\b)`;
 const milestone = String.raw`(?:up\s?front|advance|deposit|on (?:delivery|sign[- ]?off|completion|launch|approval|handover)|at (?:launch|handover|kickoff)|after (?:launch|delivery|approval)|on signing)`;
@@ -75,7 +75,7 @@ export function planChanges(result: AnalysisResult, record: ClientReplyRecord) {
     const category = timeline ? 'Timeline' : 'Features & Logic';
     record.proposals = record.proposals.filter(p =>
       !((p.category === category || (!timeline && p.category === 'Deliverable')) && p.span.start < end && p.span.end > start));
-    if (!change || instructionBoundary(text,start,end)) {
+    if (!change || approvalConcern(text, start, end) || instructionBoundary(text,start,end)) {
       unmatched.push(m[0]);
       return;
     }

@@ -2,6 +2,20 @@
 
 BriefReady helps a freelancer answer three questions before committing to delivery. What did the client agree to? What changed? What still needs to pass?
 
+## Quick walkthrough
+
+Choose **Round 3 walkthrough** for a local example designed to take about 90 seconds.
+
+1. **First 30 seconds** — Match the reply to a vague website request. Inspect exact words before accepting. Confirm the five kickoff decisions.
+2. **Next 30 seconds** — Compare the booking revision. Expand Project health to inspect proposed changes and tests. Apply the remaining sample decisions.
+3. **Last 30 seconds** — Try the sample results. The booking email fails. Check the handover report, trace the feature and explain why the project cannot be signed off. Finish to restore the original input.
+
+## Approval guard
+
+Audit “Build a website. We haven't approved the ₹80,000 budget yet. Use Stripe only if we approve payments.” The amount and provider should remain unresolved even though their words match. Review the clarification questions. In Report tools, preview the client approval sheet and verify that it requests feedback only.
+
+Use the [validation kit](validation/README.md) for three independent sessions. Automated test results and participant observations are reported separately.
+
 ## Test one project
 
 Open **Round 3 walkthrough** for a guided example. For an independent check, use local mode and try the following sequence without the walkthrough. All messages below are fictional.

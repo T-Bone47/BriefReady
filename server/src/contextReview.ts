@@ -18,6 +18,22 @@ export function invalidDate(quote: string) {
   return month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
+// Check the whole clause, including words just outside a model's chosen quote.
+// A sentence or a separate instruction ends the qualifier's reach.
+const boundary = /[!?;\n]|\.(?!\d)|\b(?:but|however)\b|(?:,\s*|\band\s+)(?=(?:keep|add|include|use|build|launch|enable|set|support)\b)/i;
+const condition = /\b(?:only if|if|unless|subject to|provided (?:that|we|you|finance|legal|the client)|depending on|contingent on|conditional on|pending (?:\w+ ){0,2}approval|once (?:we|you|they|finance|legal|the client) approves?|after (?:\w+ ){0,2}approval)\b/i;
+const approval = /\b(?:unapproved|unconfirmed|tentative|provisional|proposed|rejected|declined|awaiting approval|not (?:yet )?(?:approved|agreed|confirmed|final|authori[sz]ed)|(?:haven't|hasn't|hadn't|isn't|wasn't|weren't|didn't|not|never) (?:yet )?(?:been )?(?:approved?|confirm(?:ed)?|agreed?|sign(?:ed)? off|authori[sz]ed?)|to be (?:approved|confirmed)|needs? (?:\w+ ){0,2}approval|pending sign[- ]off)\b/i;
+
+export function approvalConcern(text: string, start: number, end: number) {
+  const sentence = text.slice(0, start).split(/[!?;\n]|\.(?!\d)|\b(?:but|however)\b/i).pop()!;
+  const prefix = /^\s*(?:if|unless|provided|subject to|pending|once)\b/i.test(sentence)
+    ? sentence : sentence.split(boundary).pop()!;
+  const suffix = text.slice(end).split(boundary)[0];
+  const clause = (prefix + text.slice(start, end) + suffix).replace(/’/g, "'").replace(/[ \t]+/g, ' ');
+  if (approval.test(clause)) return 'Approval is uncertain. Ask what the client has actually agreed to.';
+  if (condition.test(clause)) return 'This depends on a condition. Confirm whether it has been met.';
+}
+
 // A verbatim match proves wording only. Check nearby qualifiers even when
 // the extractor returns a bare feature and omits the rest of the sentence.
 export function reviewContext(text: string, item: RequirementItem): string | undefined {
@@ -44,6 +60,12 @@ export function reviewContext(text: string, item: RequirementItem): string | und
   const target = quote.toLowerCase();
   for (let i = lower.indexOf(target); i !== -1; i = lower.indexOf(target, i + target.length)) {
     if (/\w/.test(text[i - 1] || '') || /\w/.test(text[i + quote.length] || '')) continue;
+    const end = i + quote.length;
+    // A qualification on an attached feature need not qualify the whole project.
+    const context = item.category === 'Deliverable' && /^\s+with\s+/i.test(text.slice(end))
+      ? text.slice(0, end) : text;
+    const concern = approvalConcern(context, i, end);
+    if (concern) return concern;
     const before = text
       .slice(0, i)
       .split(/[.!?;\n]/)

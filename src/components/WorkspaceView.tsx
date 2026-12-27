@@ -3,6 +3,7 @@ import { applyRevision, compareRevision } from '../../server/src/revisions';
 import { scopeRisks } from '../../server/src/scopeCompare';
 import { applyReplyEvidence, matchClientReply } from '../../server/src/replyReview';
 import { inspectReview, draftNotice } from '../../server/src/intelligence';
+import { ApprovalSheet } from './ApprovalSheet';
 import { ReviewHealth } from './ReviewHealth';
 import { EvidenceTrail } from './EvidenceTrail';
 import { statusNames, statuses } from './IntakeView';
@@ -33,6 +34,7 @@ import {
 } from 'lucide-react';
 import type {
   AcceptanceCheck,
+  AcceptanceStatus,
   AnalysisResult,
   ScopeComparisonResult,
 } from '../types/brief';
@@ -82,7 +84,22 @@ interface Props {
 }
 
 export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, reviewOnline, provider }: Props) {
-  const [handover, setHandover] = useState<'change' | 'handover' | null>(null);
+  const approval = useRef<HTMLDialogElement>(null);
+  const [checkFilter, setCheckFilter] = useState<'all' | AcceptanceStatus>('all');
+  function openCheck(id:string) {
+    setCheckFilter('all');
+    goTo('Sign-off');
+    requestAnimationFrame(() => {
+      const target = document.getElementById('test-' + id);
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:'center'});
+    });
+  }
+  function previewSheet() {
+    approval.current?.showModal();
+    if (approval.current) approval.current.scrollTop = 0;
+  }
+  const [handover, setHandover] = useState<'change' | 'approval' | 'handover' | null>(null);
   useEffect(() => {
     if (!handover) return;
     const finish = () => setHandover(null);
@@ -338,37 +355,106 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
   ];
 
   const guideStep = tab === 'Scope diff' ? 2 : tab === 'Sign-off' ? 3 : 1;
-  const matchedReply = result.replyEvidence?.find(r => !r.revision);
-  const hasDecision = acceptanceChecks.some(c => c.status !== 'pending');
+  const matchedReply = result.replyEvidence?.find((r) => !r.revision);
+  const failedCheck = acceptanceChecks.find((check) => check.status === 'failed');
+  const hasDecision = acceptanceChecks.some((c) => c.status !== 'pending');
+  const pendingAnswers = matchedReply?.proposals.filter((p) => p.decision === 'pending').length ?? 0;
+  const guideTitle = ['Confirm the website brief', 'Review a change of scope', 'Test the handover'][
+    guideStep - 1
+  ];
+  const guideMessage =
+    guideStep === 1
+      ? !matchedReply
+        ? 'A studio asks for a website “quickly”. Match its reply to five kickoff decisions. Each suggested answer links to the client’s words.'
+        : pendingAnswers
+          ? pendingAnswers +
+            ' quotes await your decision. Check the launch date before accepting the sample answers.'
+          : coverage.settled +
+            ' of 5 decisions confirmed. The studio now wants a booking form instead of the contact form.'
+      : guideStep === 2
+        ? !scopeComparison
+          ? 'Compare the new request with the accepted brief. Look for the earlier deadline and the change to the form.'
+          : !scopeComparison.appliedAt
+            ? diffChangeCount +
+              ' changes found. Review the trade-offs below. The next step applies the remaining sample changes.'
+            : 'The reviewed revision is recorded. Follow the new requirements to their tests.'
+        : !hasDecision
+          ? 'Try sample results or test a requirement yourself. Failed checks must be fixed and retested before handover.'
+          : failedCheck
+            ? 'Sign-off is on hold. Inspect the failed check and its issue note before preparing the handover.'
+            : 'Review the remaining checks and export the handover report. Finish to return to your original draft.';
   function advanceGuide() {
     if (guideStep === 1) {
       if (tab !== 'Client reply') goTo('Client reply');
       else if (!matchedReply) {
         if (draftReply.trim() && (draftReply.trim().length < 4 || draftReply.trim().length > 3000))
           return notify('Use 4 to 3,000 characters for a reply.');
-        const reply = matchClientReply(result, draftReply.trim() || getSampleReply(result.originalRequest));
+        const reply = matchClientReply(
+          result,
+          draftReply.trim() || getSampleReply(result.originalRequest),
+        );
         updateResultWithReply(applyReplyEvidence(result, [reply]));
         setDraftReply('');
-      } else if (matchedReply.proposals.some(p => p.decision === 'pending')) {
-        updateResultWithReply(applyReplyEvidence(result, (result.replyEvidence ?? []).map(record =>
-          record !== matchedReply ? record : { ...record, proposals: record.proposals.map(p =>
-            p.decision === 'pending' ? { ...p, decision: 'accepted' as const } : p) })));
+      } else if (matchedReply.proposals.some((p) => p.decision === 'pending')) {
+        updateResultWithReply(
+          applyReplyEvidence(
+            result,
+            (result.replyEvidence ?? []).map((record) =>
+              record !== matchedReply
+                ? record
+                : {
+                    ...record,
+                    proposals: record.proposals.map((p) =>
+                      p.decision === 'pending' ? { ...p, decision: 'accepted' as const } : p,
+                    ),
+                  },
+            ),
+          ),
+        );
       } else goTo('Scope diff');
     } else if (guideStep === 2) {
       if (!scopeComparison) {
-        const revision = revisedDraft.trim() ||
+        const revision =
+          revisedDraft.trim() ||
           'Build a website. Pages: Home, Services, About, and Contact. Include a booking form. No contact form. We will provide final copy and images. Launch date is 15 June 2027. Done when the booking form sends an email.';
-        if (revision.length < 10 || revision.length > 3000) return notify('Use 10 to 3,000 characters for a revision.');
+        if (revision.length < 10 || revision.length > 3000)
+          return notify('Use 10 to 3,000 characters for a revision.');
         setRevisedDraft(revision);
         recordReview(compareRevision(result, revision, 'approved'));
-      } else if (!scopeComparison.appliedAt && scopeComparison.items.some(i => i.kind !== 'unchanged')) {
-        commitReview({ ...scopeComparison, items: scopeComparison.items.map(i => i.kind === 'unchanged' || i.decision ? i : { ...i, decision: 'approved' }) });
+      } else if (
+        !scopeComparison.appliedAt &&
+        scopeComparison.items.some((i) => i.kind !== 'unchanged')
+      ) {
+        commitReview({
+          ...scopeComparison,
+          items: scopeComparison.items.map((i) =>
+            i.kind === 'unchanged' || i.decision ? i : { ...i, decision: 'approved' },
+          ),
+        });
       } else goTo('Sign-off');
     } else if (!hasDecision && acceptanceChecks.length) {
-      updateChecks(acceptanceChecks.map((check, i) => i === 0 ? { ...check, status: 'passed' } :
-        i === 1 ? { ...check, status: 'failed', notes: 'Sample issue — retest on a narrow screen.' } : check));
+      const booking = acceptanceChecks.find(
+        (check) =>
+          check.category === 'Features & Logic' && /booking form/i.test(check.sourceQuote ?? ''),
+      );
+      const failed = booking ?? acceptanceChecks[1] ?? acceptanceChecks[0];
+      updateChecks(
+        acceptanceChecks.map((check) =>
+          check === failed
+            ? {
+                ...check,
+                status: 'failed',
+                notes: booking
+                  ? 'The booking confirmation email did not arrive. Fix delivery and retest.'
+                  : 'Sample issue — retest on a narrow screen.',
+              }
+            : { ...check, status: 'passed' },
+        ),
+      );
     } else return leave();
-    requestAnimationFrame(() => document.querySelector('.tour-guide')?.scrollIntoView({block:'start'}));
+    requestAnimationFrame(() =>
+      document.querySelector('.tour-guide')?.scrollIntoView({ block: 'start' }),
+    );
   }
 
   const needed = coverage.rows.length - coverage.settled;
@@ -525,6 +611,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
                   ? 'Quote Guard · ' + result.quotePassRate + '% matched'
                   : 'No quotes to verify'}
               </button>
+              <button onClick={previewSheet}><ClipboardCheck size={16}/> Client approval sheet</button>
               <PrintOptions
                 result={result}
                 includeEvidence={includeEvidence}
@@ -546,13 +633,20 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
           <h1 tabIndex={-1}>{headline}</h1>
           <div className="summary-counts">{guidance}</div>
         </div>
-        <div className="action-dock">
+        {!guided && <div className="action-dock">
           <button className="primary" onClick={act}>
             {actionLabel} <ArrowRight size={18} />
           </button>
-        </div>
+        </div>}
       </section>
-      <ReviewHealth result={result} review={diagnostics} navigate={goTo} />
+      <ReviewHealth result={result} comparison={scopeComparison} navigate={goTo} check={openCheck} approve={previewSheet}/>
+      <dialog ref={approval} className="approval-preview" aria-label="Client approval sheet">
+        <div className="approval-toolbar">
+          <button className="secondary" onClick={()=>approval.current?.close()}>Close preview</button>
+          <button className="primary" onClick={() => {approval.current?.close(); setHandover('approval')}}>Print / Save PDF</button>
+        </div>
+        <ApprovalSheet result={result}/>
+      </dialog>
       {diagnostics.pending > 0 && (
         <div className="notice conflict-banner">
           {diagnostics.pending} dependent {diagnostics.pending === 1 ? 'feature needs' : 'features need'}{' '}
@@ -592,18 +686,15 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
         </p>
       )}
       {guided && (
-        <div className="tour-guide" aria-live="polite">
+        <div className="tour-guide judge-guide" aria-live="polite">
           <div>
-            <b>Round 3 walkthrough · {guideStep} of 3 · Local demo</b>
-            <p>
-              {guideStep === 1
-                ? matchedReply
-                  ? 'Inspect each quote below. Accept or reject individual answers, or accept the remaining sample answers to update readiness.'
-                  : 'Match a sample client reply to the missing decisions in this five-word request.'
-                : guideStep === 2
-                  ? 'Compare the revision with accepted answers. Review the change cards below before applying the remaining sample changes.'
-                  : 'Record sample results or mark checks yourself. Choose Handover PDF below to review the issues before sign-off.'}
-            </p>
+            <small>Round 3 walkthrough · 90 seconds · Local sample</small>
+            <h2>{guideStep} / 3 &nbsp; {guideTitle}</h2>
+            <p>{guideMessage}</p>
+            {guideStep === 3 && failedCheck && <button className="guide-inspect" onClick={() => openCheck(failedCheck.id)}>
+              Inspect failed check <ArrowRight size={14}/>
+            </button>}
+            <div className="guide-progress" aria-hidden="true">{[1,2,3].map(n=><i key={n} data-reached={n<=guideStep}/>)}</div>
           </div>
           <button className="primary" onClick={advanceGuide}>
             {guideStep === 1
@@ -773,7 +864,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
           select={openEvidence}
         />
         <section key={tab} className="sheet output">
-          {tab === 'Sign-off' && <EvidenceTrail result={result} inspect={openEvidence} />}
+          {tab === 'Sign-off' && <EvidenceTrail result={result} inspect={openEvidence} check={openCheck} />}
           {tab === 'Evidence' && (
             <>
               <Findings
@@ -787,7 +878,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
                 trace={setTrace}
                 ask={reviewQuestion}
               />
-              <EvidenceTrail result={result} inspect={openEvidence} />
+              <EvidenceTrail result={result} inspect={openEvidence} check={openCheck} />
               <button className="primary next" onClick={() => goTo('Project brief')}>
                 Review brief <ArrowRight size={16} />
               </button>
@@ -1043,7 +1134,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
           )}
 
           {tab === 'Sign-off' && (
-            <AcceptanceChecksPanel
+            <AcceptanceChecksPanel statusFilter={checkFilter} setStatusFilter={setCheckFilter}
               print={() => setHandover('handover')}
               result={result}
               checks={acceptanceChecks}
@@ -1148,7 +1239,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
           )}
         </section>
       </div>
-      {handover === 'change' && scopeComparison ? (
+      {handover === 'approval' ? <div className="printout"><ApprovalSheet result={result}/></div> : handover === 'change' && scopeComparison ? (
         <ChangePrint result={result} diff={scopeComparison} />
       ) : handover ? (
         <HandoverPrint result={result} />

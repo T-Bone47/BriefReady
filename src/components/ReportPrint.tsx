@@ -56,7 +56,7 @@ export function PrintOptions({
             Includes the brief, exclusions, open decisions, selected questions and checklist. Reviewer
             notes stay private in this PDF.
           </p>
-          {draftNotice(result) && <p><b>{draftNotice(result)}</b> See Review checks for details.</p>}
+          {draftNotice(result) && <p><b>{draftNotice(result)}</b> See Project health for details.</p>}
           <label className="appendix-toggle">
             <input
               type="checkbox"

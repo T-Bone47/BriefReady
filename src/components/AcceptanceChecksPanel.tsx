@@ -16,6 +16,8 @@ import { formatHandoverReport } from '../engine/export';
 
 interface Props {
   print: () => void;
+  statusFilter: 'all' | AcceptanceStatus;
+  setStatusFilter: (filter: 'all' | AcceptanceStatus) => void;
   result: AnalysisResult;
   checks: AcceptanceCheck[];
   onChangeChecks: (next: AcceptanceCheck[]) => void;
@@ -25,7 +27,7 @@ interface Props {
 
 export function AcceptanceChecksPanel({
   result,
-  print,
+  print, statusFilter, setStatusFilter,
   checks,
   onChangeChecks,
   copy,
@@ -33,7 +35,6 @@ export function AcceptanceChecksPanel({
 }: Props) {
   const [newDeliverable, setNewDeliverable] = useState('');
   const [newExpected, setNewExpected] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | AcceptanceStatus>('all');
 
   const stats = acceptanceSummary(checks);
   const visible = checks.filter((c) => statusFilter === 'all' || c.status === statusFilter);
@@ -182,7 +183,7 @@ export function AcceptanceChecksPanel({
 
       <div className="r3-stack">
         {visible.map((check) => (
-          <article key={check.id} className={'r3-check-card status-' + check.status}>
+          <article key={check.id} id={'test-' + check.id} tabIndex={-1} className={'r3-check-card status-' + check.status}>
             <div className="row r3-check-head">
               <div className="r3-check-meta">
                 <span className="r3-cat-label">{check.category}</span>

@@ -10,7 +10,7 @@ import { compareScopes } from '../src/scopeCompare.js';
 import type { AnalysisResult } from '../src/brief.js';
 
 const sizes = { clear:15, ambiguous:15, missing:15, conflicts:15, revisions:15, informal:10, dependencies:10, fabricated:5,
-  replacements:8, shifts:9, unmatched:6, references:6, commercial:10, risks:6, archives:5 };
+  replacements:8, shifts:9, unmatched:6, references:6, commercial:10, risks:6, archives:5, approvals:20, conditions:18, commitments:12 };
 const seen = new Set<string>();
 let failed = 0, matched = 0, expected = 0, predicted = 0, quoted = 0, verified = 0;
 let elapsed = 0;
@@ -33,7 +33,19 @@ for (const group of Object.keys(sizes) as (keyof typeof sizes)[]) {
       : audit(text);
     let actual: unknown;
     let ok = false;
-    if (group === 'clear') {
+    if (group === 'approvals' || group === 'conditions' || group === 'commitments') {
+      const base = audit('Build a website.');
+      const reply = matchClientReply(base, text, 'context');
+      const hits = result.requirements.filter(item => item.sourceQuote === target);
+      const proposals = reply.proposals.filter(item => item.proposedQuote === target);
+      const states = [...hits.map(item => item.status), ...proposals.map(item => item.proposedStatus)];
+      for (const proposal of reply.proposals) proposal.decision = 'accepted';
+      const applied = applyReplyEvidence(base, [reply]);
+      actual = { states, fields: applied.briefFields.filter(f => f.value.includes(target!)).map(f => f.label) };
+      ok = !!hits.length && !!proposals.length && states.every(state => state === label) &&
+        [result, applied].every(r => r.briefFields.some(f => f.value.includes(target!)) === (label === 'confirmed')) &&
+        proposals.every(p => text.slice(p.span.start, p.span.end) === target);
+    } else if (group === 'clear') {
       const gold = row.slice(1);
       const facts = result.requirements.filter(r => r.status === 'confirmed')
         .map(r => labels[categories.indexOf(r.category)] + ':' + r.sourceQuote);
@@ -133,7 +145,7 @@ for (const group of Object.keys(sizes) as (keyof typeof sizes)[]) {
   console.log(group, passed + '/' + rows.length);
   failed += rows.length - passed;
 }
-assert.equal(seen.size, 150);
+assert.equal(seen.size, 200);
 const rate = (n:number, d:number) => n + '/' + d + ' (' + (100*n/d).toFixed(1) + '%)';
 console.log('Clear field + quote precision',rate(matched,predicted),'recall',rate(matched,expected));
 console.log('Exact active source spans',rate(verified,quoted));
