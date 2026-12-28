@@ -1,3 +1,4 @@
+import { durationReason, hasDuration } from './duration.js';
 import type { RequirementItem } from './brief.js';
 
 const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -50,6 +51,7 @@ export function reviewContext(text: string, item: RequirementItem): string | und
   const quote = item.sourceQuote!;
   const review = 'Check whether this is excluded, tentative or one of several alternatives.';
   const timeline = item.category === 'Timeline';
+  if (timeline && hasDuration(quote)) return durationReason;
   if (timeline && invalidDate(quote)) return 'This calendar date is invalid. Ask for a corrected date.';
   if (item.category === 'Content & Assets' && /\b(?:can|could|might|may)\b/i.test(quote))
     return 'Confirm who has committed to supplying the content.';
@@ -81,6 +83,11 @@ export function reviewContext(text: string, item: RequirementItem): string | und
       .split(/[.!?;\n]/)
       .pop()!;
     const after = text.slice(i + quote.length);
+    if (timeline && (/\b(?:days?|weeks?)\s+(?:from|after)\s*$/i.test(before) ||
+      /\b(?:start(?:ing)?|kick[ -]?off|begins?)\s*(?:date\s*)?(?:is\s*|on\s*|:\s*)?$/i.test(before) ||
+      /\b(?:start(?:ing)?|kick[ -]?off|begins?)\s*(?:date\s*)?(?:is|on|:)\s*\d/i.test(quote) ||
+      /^[^.!;\n]*\?/.test(after) || /\b(?:(?:can|could|would)\s+you|please)\s+confirm\b/i.test(before)))
+      return 'Confirm the actual delivery date before adding it to the brief.';
     if (
       /\b(?:ditch|hata do|no|without|exclude|do not|don't|don’t|never|not|avoid|remove|skip|maybe|optional|instead of)\s+(?:(?:a|an|the|any|need|want|include|use|add|for|to)\s+)*$/i.test(
         before,

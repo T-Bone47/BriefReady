@@ -21,6 +21,12 @@ For a hands-on review, choose **Always use local analysis in this tab** under **
 Select **modern** to highlight the original wording. Edit a field in **Project brief**, choose which questions to ask, then preview and copy the client message. You control what gets shared.
 
 
+## Propose an answer without changing the evidence
+
+In **Evidence**, expand an open finding and choose **Suggest an answer**. Save a reviewer note to add it to **Proposed**. Its source stays unclear or missing until client evidence resolves it. Proposals are saved with the project and included in internal Markdown and Copy report. They stay outside the client PDFs and selected questions.
+
+For a deadline such as “in 3 weeks”, enter an agreed start date to preview a date 21 calendar days later. With no start date, **Confirm with client** drafts a request for both dates. Review and copy the message yourself. In **Client reply**, paste the actual answer and accept the verified date. A duration alone stays open. Undoing the answer restores the proposal.
+
 ## Round 3 improvements
 
 [Run the end-to-end review and view the architecture diagram](docs/final-review.md)

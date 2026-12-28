@@ -1,3 +1,4 @@
+import { calendarDuration } from '../../server/src/duration';
 import { referenceOptions } from '../../server/src/changes';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -17,6 +18,7 @@ import { getSampleReply } from '../data/specimens';
 import { replySegments } from '../engine/segments';
 
 interface Props {
+  inspect: (id: string) => void;
   provider: string;
   reviewOnline?: (value: string, signal: AbortSignal) => Promise<AnalysisResult>;
   draftReply: string;
@@ -26,7 +28,7 @@ interface Props {
   notify: (msg: string) => void;
 }
 
-export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraftReply, reviewOnline, provider }: Props) {
+export function ClientReplyPanel({ inspect, result, onUpdate, notify, draftReply, setDraftReply, reviewOnline, provider }: Props) {
   const [replyError, setReplyError] = useState('');
   const records = result.replyEvidence ?? [];
   const beforeCoverage = readiness({
@@ -108,7 +110,8 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
     const updated = applyReplyEvidence(result, nextRecords);
     onUpdate(updated);
     if (decision === 'accepted') {
-      notify('Answer accepted — brief and readiness recalculated');
+      const proposed = nextRecords.find(rec => rec.id === recordId)?.proposals.find(p => p.id === proposalId);
+      notify(proposed?.proposedStatus === 'unclear' ? 'Wording recorded. This decision is still open.' : 'Answer accepted — brief and readiness recalculated');
     } else if (decision === 'rejected') {
       notify('Proposed answer rejected — original brief unchanged');
     }
@@ -215,7 +218,7 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
             Paste client reply
             <small>{draftReply.length} / 3000</small>
           </span>
-          <textarea
+          <textarea id="client-reply-input"
             rows={4}
             value={draftReply}
             placeholder="Paste the client’s email or chat reply answering your open questions…"
@@ -393,13 +396,20 @@ export function ClientReplyPanel({ result, onUpdate, notify, draftReply, setDraf
                           <small>Confirm the intended feature with the client before accepting.</small>
                         </label> : p.change ? <p className="r3-reason"><b>{p.change.previous} → {p.change.calculatedDate ?? p.proposedQuote}</b>
                           {p.change.kind === 'shift' && ' · Calculated date'}</p> : <p className="r3-reason">{p.reason}</p>}
+                        {p.category === 'Timeline' && p.proposedStatus === 'unclear' && calendarDuration(p.proposedQuote) &&
+                          p.decision !== 'rejected' && (
+                            p.decision === 'pending' ? <p className="r3-hint">Accept to record this duration. The deadline stays open until you confirm a date.</p> :
+                            result.requirements.some(item => item.id === 'reply-req-' + p.id && !item.resolvedByReplyId) &&
+                              <button className="secondary" onClick={() => inspect('reply-req-' + p.id)}>Propose a date</button>
+                          )}
                         {result.staleChanges?.includes(p.id) && <p role="alert">The earlier decision changed. Reset this answer or reject it and match again.</p>}
                         <div className="row r3-proposal-actions">
                           <span className={'r3-decision-pill ' + p.decision}>
                             {p.decision === 'accepted'
                               ? result.staleChanges?.includes(p.id) ? 'Requires review' : result.retired?.some(r => r.id === 'reply-req-' + p.id) ? 'Superseded'
                                 : result.conflicts?.some(c => !c.selected && c.options.some(o => o.id === 'reply-req-' + p.id))
-                                  ? 'Needs a decision' : 'Accepted into brief'
+                                  ? 'Needs a decision'
+                                  : p.proposedStatus === 'unclear' ? 'Recorded · still open' : 'Accepted into brief'
                               : p.decision === 'rejected'
                                 ? 'Rejected'
                                 : 'Awaiting review'}

@@ -235,9 +235,9 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
   const completed = checklist.filter((c) => c.checked).length;
   const current = requirements.filter(r => matches(r, 'all'));
   const remaining = current.filter(r => matches(r, 'open')).length;
-  const filter = requirements.some(r => matches(r, filterChoice)) ? filterChoice : 'all';
-  const rows = findings(requirements, filter);
-  const active = chosen === '' || requirements.some(r => r.id === chosen && matches(r, filter))
+  const filter = requirements.some(r => matches(r, filterChoice, result.reviewerNotes)) ? filterChoice : 'all';
+  const rows = findings(requirements, filter, result.reviewerNotes);
+  const active = chosen === '' || requirements.some(r => r.id === chosen && matches(r, filter, result.reviewerNotes))
     ? chosen ?? '' : rows[0]?.[0].id ?? '';
 
   function showFilter(next: Filter) {
@@ -300,7 +300,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
     if (!item) return;
     setTab('Evidence');
     setTrace('');
-    if (!matches(item, filter)) setFilter(item.resolvedByReplyId ? 'resolved' : 'all');
+    if (!matches(item, filter, result.reviewerNotes)) setFilter(item.resolvedByReplyId ? 'resolved' : 'all');
     setActive(id);
     requestAnimationFrame(() => {
       const row = document.getElementById('finding-' + id);
@@ -876,6 +876,10 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
                 expand={setActive}
                 trace={setTrace}
                 ask={reviewQuestion}
+                reviewReply={() => {
+                  goTo('Client reply');
+                  requestAnimationFrame(() => document.getElementById('client-reply-input')?.focus());
+                }}
               />
               <EvidenceTrail result={result} inspect={openEvidence} check={openCheck} />
               <button className="primary next" onClick={() => goTo('Project brief')}>
@@ -1106,6 +1110,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
 
           {tab === 'Client reply' && (
             <ClientReplyPanel
+              inspect={openEvidence}
               provider={provider}
               reviewOnline={reviewOnline}
               draftReply={draftReply}

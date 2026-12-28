@@ -1,3 +1,7 @@
+import { calendarDuration, deadlineFrom } from '../src/duration.js';
+import { proposalFor } from '../../src/engine/proposals.js';
+import { reviewerNote } from '../../src/engine/findings.js';
+
 import { lifecycle, projectHealth, projectImpact } from '../../src/engine/projectReview.js';
 import { findings, matches } from '../../src/engine/findings.js';
 import { readArchive, writeArchive } from '../src/archive.js';
@@ -783,4 +787,85 @@ test('Client-facing reports omit questions the reviewer removed from the message
   const packet = formatExport(result).packet;
   assert.doesNotMatch(packet, /Internal discussion only/);
   assert.ok(packet.includes(shared.question));
+});
+
+test('A reviewer proposal stays separate from evidence, readiness and client questions', () => {
+  const initial = audit('Build a modern website quickly.');
+  const item = initial.requirements.find(r => r.sourceQuote === 'quickly')!;
+  const note = {text:'In 3 weeks',startDate:'2028-02-10'};
+  const result = {...initial,reviewerNotes:{[item.id]:note}};
+  const draft = proposalFor(item, note);
+  assert.match(proposalFor(item,{text:'In 3 weeks'}).question,/start and launch dates/);
+  assert.equal(draft.date,'2 March 2028');
+  assert.match(draft.question,/21 calendar days/);
+  assert.equal(matches(item,'proposed',result.reviewerNotes),true);
+  assert.equal(matches(item,'unclear'),true);
+  assert.deepEqual(readiness(result),readiness(initial));
+  assert.equal(formatExport(result).questions,formatExport(initial).questions);
+  assert.doesNotMatch(formatExport(result).brief,/3 weeks|2 March 2028/);
+  assert.equal(item.sourceQuote,'quickly');
+  assert.equal(result.originalRequest.slice(item.span!.start,item.span!.end),item.sourceQuote);
+  const snapshot={id:'demo',updated:0,initial,result,tab:'Evidence',draftReply:'',revisedDraft:'',revisions:[]};
+  const restored=readArchive(writeArchive(snapshot)).result;
+  assert.deepEqual(restored.reviewerNotes,result.reviewerNotes);
+  assert.throws(()=>readArchive(writeArchive({...snapshot,result:{...result,reviewerNotes:{[item.id]:{...note,startDate:'2027-02-31'}}}})));
+  const legacy={...item,editedByUser:true,text:'One week'};
+  assert.equal(reviewerNote(legacy,undefined).text,'One week');
+  assert.equal(matches(legacy,'proposed'),true);
+});
+
+test('Duration arithmetic requires an explicit valid date and an unambiguous calendar interval',()=>{
+  assert.equal(calendarDuration('In three weeks')?.days,21);
+  assert.equal(calendarDuration('10 calendar days')?.days,10);
+  assert.equal(calendarDuration('within 1 week')?.days,7);
+  assert.equal(deadlineFrom('2028-02-28',1),'2028-02-29');
+  assert.equal(deadlineFrom('2027-12-22',21),'2028-01-12');
+  assert.equal(deadlineFrom('2027-03-12',7),'2027-03-19');
+  for(const date of ['','today','2027-02-29','2027-04-31','9999-12-31']) assert.equal(deadlineFrom(date,3),undefined);
+  for(const phrase of ['3 business days','3-4 weeks','2 or 3 weeks','2 weeks or 3 days','in 0 days','-1 day','1.5 weeks','maybe in three weeks','two weeks earlier','if approved in 3 weeks']) {
+    assert.equal(calendarDuration(phrase),undefined,phrase);
+  }
+});
+
+test('Durations, start dates and requests for confirmation never resolve the launch date',()=>{
+  const initial=audit('Build a modern website quickly.');
+  const item=initial.requirements.find(r=>r.sourceQuote==='quickly')!;
+  const draft=proposalFor(item,{text:'In 3 weeks',startDate:'2027-01-01'});
+  for (const text of [draft.question, 'Please confirm 22 January 2027.', 'Start date: 2027-01-01','We start on 1 January 2027.', 'Can we launch by 22 January 2027?', 'In 3 weeks','The project should be completed in 3 weeks.','Launch in three weeks.', 'Launch 3 weeks from 1 January 2027.', 'In 3 weeks from 2027-01-01']) {
+    const reply=matchClientReply(initial,text);
+    for(const p of reply.proposals) p.decision='accepted';
+    const next=applyReplyEvidence(initial,[reply]);
+    assert.equal(next.briefFields[5].isUnresolved,true,text);
+    assert.equal(next.briefFields[5].value,'To be confirmed',text);
+  }
+  assert.ok(!audit('Build a site in 1.5 weeks.').requirements.some(r=>r.sourceQuote==='5 weeks'));
+  const model=matchClientReply(initial,'In 3 weeks','duration',[{category:'Timeline',status:'confirmed',sourceQuote:'3 weeks',reason:'Test'}]);
+  assert.ok(model.proposals.length);
+  assert.ok(model.proposals.every(p=>p.proposedStatus==='unclear'));
+  assert.ok(audit('Build a website in 3 weeks.').requirements.some(r=>r.category==='Timeline' && r.guardVerified && r.status==='unclear' && r.sourceQuote==='3 weeks'));
+});
+
+test('Only accepted date evidence closes a proposal, and undo restores it',()=>{
+  const result=audit('Build a modern website quickly.');
+  const item=result.requirements.find(r=>r.sourceQuote==='quickly')!;
+  result.reviewerNotes={[item.id]:{text:'In 3 weeks',startDate:'2027-01-01'}};
+  const duration=matchClientReply(result,'In 3 weeks');
+  assert.equal(duration.proposals[0].proposedQuote,'3 weeks');
+  duration.proposals[0].decision='accepted';
+  const next=applyReplyEvidence(result,[duration]);
+  const date=matchClientReply(next,'Launch date is 25 January 2027.');
+  for(const decision of ['pending','rejected','accepted'] as const) {
+    date.proposals[0].decision=decision;
+    const reviewed=applyReplyEvidence(next,[date,duration]);
+    const old=reviewed.requirements.find(r=>r.id===item.id)!;
+    assert.equal(matches(old,'proposed',reviewed.reviewerNotes),decision!=='accepted');
+    assert.equal(reviewed.briefFields[5].isUnresolved,decision!=='accepted');
+    if(decision==='accepted'){
+      assert.match(reviewed.briefFields[5].value,/25 January 2027/);
+      assert.doesNotMatch(reviewed.briefFields[5].value,/22 January 2027/);
+      const undone=applyReplyEvidence(reviewed,[duration]);
+      assert.deepEqual(undone.reviewerNotes,result.reviewerNotes);
+      assert.equal(undone.briefFields[5].isUnresolved,true);
+    }
+  }
 });
