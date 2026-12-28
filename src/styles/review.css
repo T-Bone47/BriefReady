@@ -22,7 +22,69 @@
     min-height: 36px;
     color: var(--accent);
   }
-  .review-meta {grid-column: 1/-1; gap: 18px}
+  .review-meta {grid-column: 1/-1; gap: 10px 16px; flex-wrap: wrap}
+  .review-meta > button.save-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--well);
+    font: 650 11px/1.2 var(--mono);
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .review-meta > button.save-indicator::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    flex-shrink: 0;
+  }
+  .review-meta > button.save-indicator.unsaved {
+    color: var(--amber);
+    background: var(--amber-light);
+    border-color: color-mix(in srgb, var(--amber) 38%, var(--paper));
+  }
+  .review-meta > button.save-indicator.saved {
+    color: var(--green);
+    background: var(--green-light);
+    border-color: color-mix(in srgb, var(--green) 38%, var(--paper));
+  }
+  .review-meta > button.save-indicator.error {
+    color: var(--red);
+    background: var(--red-light);
+    border-color: color-mix(in srgb, var(--red) 38%, var(--paper));
+  }
+  .unsaved-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    background: var(--amber-light);
+    color: var(--amber);
+    border-left: 3px solid var(--amber);
+    font: 600 13px/1.45 var(--label);
+  }
+  .unsaved-banner .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .unsaved-banner .secondary {
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 12px;
+    color: var(--ink);
+  }
   .review-meta > span, .review .source h2, .stage-name, .ask-client strong {
     font: 600 11px/1.45 var(--mono);
     text-transform: uppercase;
@@ -235,7 +297,7 @@
   .finding-toggle q, .finding-toggle small {font-size: 13px; color: var(--muted); margin-left: .45em}
   .finding-toggle > svg {color: var(--accent); flex-shrink: 0}
   .finding-toggle:is(:hover,[aria-expanded=true]) b, .finding-filters button:hover {color: var(--accent)}
-  .finding-toggle .badge {padding: 4px 8px; border-radius: 4px; font: 700 12px var(--label)}
+  .finding-toggle .badge {padding: 4px 8px; border-radius: 4px; font: 700 12px/1.2 var(--label); white-space: nowrap; flex-shrink: 0}
   .finding-toggle :is(.blocked,.resolved) {background: var(--well); color: var(--ink)}
   .finding-body {padding-bottom: 12px; font: 14px/1.55 var(--label)}
   .finding-body > p {color: var(--muted); margin-bottom: 10px}
@@ -284,7 +346,8 @@
     header:has(+ .review) .brand small, .review-meta time {display: none}
     .review {padding-bottom: calc(100px + env(safe-area-inset-bottom)); --inset: 16px}
     .review .report-title {display: block; margin: 6px 0 0}
-    .review .review-meta {gap: 10px; margin-bottom: 4px}
+    .review .review-meta {gap: 6px 10px}
+    .review-meta > button.save-indicator {font-size: 10px; padding: 3px 8px}
     .review-meta > span, .review .source h2 {font-size: 10px}
     .review-meta > span span {display: none}
     .review-links .mobile-report-id {display: block; padding: 8px 12px; font: 12px var(--mono); color: var(--muted)}

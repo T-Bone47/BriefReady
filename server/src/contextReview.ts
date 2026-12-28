@@ -46,6 +46,49 @@ export function approvalConcern(text: string, start: number, end: number) {
 
 // A verbatim match proves wording only. Check nearby qualifiers even when
 // the extractor returns a bare feature and omits the rest of the sentence.
+
+export function deferredFeatureConcern(
+  text: string,
+  item: RequirementItem,
+): string | undefined {
+  const quote = item.sourceQuote;
+  if (!quote) return;
+
+  const lower = text.toLowerCase();
+  const target = quote.toLowerCase();
+
+  for (
+    let i = lower.indexOf(target);
+    i !== -1;
+    i = lower.indexOf(target, i + target.length)
+  ) {
+    if (
+      /\w/.test(text[i - 1] || '') ||
+      /\w/.test(text[i + quote.length] || '')
+    ) {
+      continue;
+    }
+
+    const end = i + quote.length;
+
+    const surroundingClause = (
+      text.slice(0, i).split(/[.!?;\n]|\b(?:but|however)\b/i).pop()! +
+      text.slice(i, end) +
+      text.slice(end).split(/[.!?;\n]|\b(?:but|however)\b/i)[0]
+    ).replace(/[ \t]+/g, ' ');
+
+    const deferred =
+      /\b(?:can|could|may|might|should|will)\s+(?:wait|be\s+deferred|come|be\s+added|be\s+introduced|be\s+postponed)\b[^.!?;\n]{0,100}\b(?:later|future|phase\s*[2-9]|version\s*[2-9]|release\s*[2-9])\b/i.test(surroundingClause) ||
+      /\b(?:later|future|phase\s*[2-9]|version\s*[2-9]|release\s*[2-9])\b[^.!?;\n]{0,60}\b(?:not\s+now|not\s+in\s+(?:the\s+)?first|not\s+for\s+(?:the\s+)?initial)\b/i.test(surroundingClause) ||
+      /\bnot\s+(?:required|needed|planned|included)\s+(?:for|in)\s+(?:the\s+)?(?:first|initial|current)\s+(?:version|release|phase)\b/i.test(surroundingClause);
+
+    if (deferred) {
+      return 'This feature is deferred to a later version or release. Do not treat it as a confirmed commitment for the current scope.';
+    }
+  }
+
+  return;
+}
 export function reviewContext(text: string, item: RequirementItem): string | undefined {
   const quote = item.sourceQuote!;
   const review = 'Check whether this is excluded, tentative or one of several alternatives.';
@@ -75,6 +118,27 @@ export function reviewContext(text: string, item: RequirementItem): string | und
     const context = item.category === 'Deliverable' && /^\s+with\s+/i.test(text.slice(end))
       ? text.slice(0, end) : text;
     const concern = approvalConcern(context, i, end);
+        // A feature mentioned as future work is not a confirmed
+    // commitment for the current version or release.
+    const surroundingClause = (
+      context
+        .slice(0, i)
+        .split(/[.!?;\n]|\b(?:but|however)\b/i)
+        .pop()! +
+      context.slice(i, end) +
+      context
+        .slice(end)
+        .split(/[.!?;\n]|\b(?:but|however)\b/i)[0]
+    ).replace(/[ \t]+/g, ' ');
+
+    const deferred =
+      /\b(?:can|could|may|might|should|will)\s+(?:wait|be\s+deferred|come|be\s+added|be\s+introduced|be\s+postponed)\b[^.!?;\n]{0,100}\b(?:later|future|phase\s*[2-9]|version\s*[2-9]|release\s*[2-9])\b/i.test(surroundingClause) ||
+      /\b(?:later|future|phase\s*[2-9]|version\s*[2-9]|release\s*[2-9])\b[^.!?;\n]{0,60}\b(?:not\s+now|not\s+in\s+(?:the\s+)?first|not\s+for\s+(?:the\s+)?initial)\b/i.test(surroundingClause) ||
+      /\bnot\s+(?:required|needed|planned|included)\s+(?:for|in)\s+(?:the\s+)?(?:first|initial|current)\s+(?:version|release|phase)\b/i.test(surroundingClause);
+
+    if (deferred) {
+      return 'This feature is deferred to a later version or release. Do not treat it as a confirmed commitment for the current scope.';
+    }
     if (concern) return concern;
     const before = text
       .slice(0, i)

@@ -47,7 +47,7 @@
   .history-list button {padding:4px 0}
   .history-list svg {flex:none}
   .history-list small {display:block}
-  .history-state {margin-left:auto; color:var(--muted); font:700 12px/1.5 var(--label); text-transform:capitalize}
+  .history-state {margin-left:auto; color:var(--muted); font:700 12px/1.5 var(--label); text-transform:capitalize; white-space:nowrap; flex-shrink:0}
   .history-state:is(.confirmed,.approved,.passed) {color:var(--green)}
   .history-state:is(.failed,.blocked,.missing) {color:var(--red)}
   .history-state:is(.pending,.unclear) {color:var(--amber)}

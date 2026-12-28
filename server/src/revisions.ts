@@ -39,16 +39,55 @@ export function applyRevision(result: AnalysisResult, diff: ScopeComparisonResul
     revision: { decisions: changes, removedIds: [] },
   };
   for (const item of approved) {
-    const matches = result.requirements.filter(r => r.category === item.category &&
-      item.beforeQuotes.some(q => r.sourceQuote && replyKey(q.quote) === replyKey(r.sourceQuote) && q.status === r.status));
-    record.revision!.removedIds.push(...matches.map(r => r.id));
+    const isCrossCategoryExclusionPair =
+      item.beforeQuotes.length > 0 &&
+      item.afterQuotes.length > 0 &&
+      item.beforeQuotes.some((q) => q.status === 'excluded') !==
+        item.afterQuotes.some((q) => q.status === 'excluded');
+    const matches = result.requirements.filter(
+      (r) =>
+        (r.category === item.category ||
+          (isCrossCategoryExclusionPair &&
+            ((item.category === 'Deliverable' && r.category === 'Features & Logic') ||
+              (item.category === 'Features & Logic' && r.category === 'Deliverable')))) &&
+        item.beforeQuotes.some(
+          (q) => r.sourceQuote && replyKey(q.quote) === replyKey(r.sourceQuote) && q.status === r.status,
+        ),
+    );
+    for (const match of matches) {
+      if (!record.revision!.removedIds.includes(match.id)) {
+        record.revision!.removedIds.push(match.id);
+      }
+    }
     for (const q of item.afterQuotes) {
       if (q.status === 'missing' || !q.span || diff.revisedText.slice(q.span.start, q.span.end) !== q.quote)
         throw Error('Source text changed. Compare the revision again.');
+      const proposalCategory =
+        item.category === 'Deliverable' && q.status === 'excluded' ? 'Features & Logic' : item.category;
+      const proposalLabel =
+        proposalCategory === 'Features & Logic' && item.category === 'Deliverable' ? 'Features' : item.label;
+      if (
+        record.proposals.some(
+          (p) =>
+            p.category === proposalCategory &&
+            p.proposedStatus === q.status &&
+            p.span.start === q.span!.start &&
+            p.span.end === q.span!.end,
+        )
+      ) {
+        continue;
+      }
       record.proposals.push({
-        id: id + '-' + record.proposals.length, category: item.category, questionId: item.id,
-        linkedGap: item.label, questionText: item.summary, proposedQuote: q.quote, span: q.span,
-        decision: 'accepted', proposedStatus: q.status, reason: 'Approved in revision review.',
+        id: id + '-' + record.proposals.length,
+        category: proposalCategory,
+        questionId: item.id,
+        linkedGap: proposalLabel,
+        questionText: item.summary,
+        proposedQuote: q.quote,
+        span: q.span,
+        decision: 'accepted',
+        proposedStatus: q.status,
+        reason: 'Approved in revision review.',
       });
     }
   }
