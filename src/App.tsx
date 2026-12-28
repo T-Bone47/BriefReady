@@ -1,4 +1,4 @@
-import { findSavedProject, Projects, type Snapshot } from './components/Projects';
+import { findSavedProject, Projects, watchProjectDeletes, type Snapshot } from './components/Projects';
 import { ApiKeyModal } from './components/ApiKeyModal';
 import { readKey } from './services/personal';
 import { getProviderMeta, type AiProviderId } from './data/providers';
@@ -93,6 +93,13 @@ export default function App() {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setMessage(''), 3000);
   }
+  // History must never reopen a deleted snapshot and silently re-enable autosave.
+  const forgetProject = useCallback((id: string | null) => {
+    if (id === null) sessions.current.clear();
+    else sessions.current.delete(id);
+  }, []);
+  useEffect(() => watchProjectDeletes(forgetProject), [forgetProject]);
+
   function findSession(idOrRequestId: string): SessionEntry | undefined {
     const direct = sessions.current.get(idOrRequestId);
     if (direct) return direct;
@@ -375,7 +382,7 @@ export default function App() {
             </div>
           </div>
           <nav>
-            {!result && <Projects disabled={loading} open={item => {
+            {!result && <Projects disabled={loading} onDelete={forgetProject} open={item => {
               if (text.trim() && !confirm('Replace your current input with this saved project?')) return;
               setError('');
               setMessage('');

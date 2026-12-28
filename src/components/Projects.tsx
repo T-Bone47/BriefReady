@@ -5,6 +5,17 @@ import type { Snapshot as Project } from '../../server/src/archive';
 export type Snapshot = Project & { imported?: boolean };
 
 const prefix = 'briefready:project:v1:';
+// Browser storage events reach other tabs only. The deleting tab uses onDelete.
+export function watchProjectDeletes(forget: (id: string | null) => void) {
+  function handleStorage(event: StorageEvent) {
+    if (event.newValue !== null || event.storageArea !== localStorage) return;
+    if (event.key === null) forget(null);
+    else if (event.key.startsWith(prefix)) forget(event.key.slice(prefix.length));
+  }
+  window.addEventListener('storage', handleStorage);
+  return () => window.removeEventListener('storage', handleStorage);
+}
+
 export function saveProject(snapshot: Snapshot) {
   localStorage.setItem(prefix + snapshot.id, JSON.stringify(snapshot));
 }
@@ -30,7 +41,11 @@ export function findSavedProject(idOrRequestId: string): Snapshot | undefined {
   }
 }
 
-export function Projects({ open, disabled }: { open: (item: Snapshot) => void; disabled: boolean }) {
+export function Projects({ open, disabled, onDelete }: {
+  open: (item: Snapshot) => void;
+  disabled: boolean;
+  onDelete: (id: string) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<Snapshot[]>([]);
@@ -90,7 +105,11 @@ export function Projects({ open, disabled }: { open: (item: Snapshot) => void; d
             </button>
             <button className="icon" aria-label={'Delete ' + item.result.requestId} onClick={() => {
               if (!confirm('Delete this saved project and its revision history from this browser?')) return;
-              try { localStorage.removeItem(prefix + item.id); refresh(); }
+              try {
+                localStorage.removeItem(prefix + item.id);
+                onDelete(item.id);
+                refresh();
+              }
               catch { setError('Could not delete this project.'); }
             }}><Trash2 size={16} /></button>
           </div>)}

@@ -8,7 +8,7 @@ import { EvidenceTrail } from './EvidenceTrail';
 import { statusNames, statuses } from './IntakeView';
 import { Findings } from './Findings';
 import { findings, matches, type Filter } from '../engine/findings';
-import { saveProject, type Snapshot } from './Projects';
+import { saveProject, watchProjectDeletes, type Snapshot } from './Projects';
 import { useEffect, useRef, useState } from 'react';
 import {
   Columns2,
@@ -191,6 +191,14 @@ export function WorkspaceView({
   const [autosave, setAutosave] = useState(() => initialAutosave ?? (!!saved && !saved.imported));
   const [hasSavedCopy, setHasSavedCopy] = useState(() => Boolean(saved && !saved.imported));
   const [saveError, setSaveError] = useState(false);
+
+  useEffect(() => watchProjectDeletes(id => {
+    if (id !== null && id !== projectId) return;
+    // Keep an open draft usable, but never recreate its saved copy automatically.
+    setAutosave(false);
+    setHasSavedCopy(false);
+    setSaveError(false);
+  }), [projectId]);
 
   function setResult(next: AnalysisResult) {
     setResultState(next);
