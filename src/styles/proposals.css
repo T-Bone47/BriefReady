@@ -47,8 +47,6 @@
   .proposal-clarify {gap:5px;justify-items:start}
   .proposal-clarify label {width:100%}
   @media(max-width:640px) {
-    .review-meta>span {display:none}
-    .review .review-meta {justify-content:space-between;flex-wrap:wrap}
     .plan-create,.plan-event,.proposal-delta {grid-template-columns:minmax(0,1fr)}
     .plan-create :is(input,select),.schedule-choice select,.proposal-clarify textarea {font-size:16px}
     .board-tabs {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0 6px}
@@ -59,18 +57,5 @@
     .plan-event {gap:3px}
     .board-heading {padding-block:10px}
     .board-heading h2 {font-size:23px}
-  }
-  @media(max-width:540px) {
-    .review .review-meta:has(> .save-indicator) {
-      display:grid;
-      grid-template-columns:minmax(0,1fr) auto;
-      justify-items:start;
-      gap:4px 8px;
-    }
-    .review-meta > .save-indicator, .review-meta > .review-tools {justify-self:end}
-    .review-meta > button.save-indicator {white-space:normal;max-width:52vw;min-height:34px}
-  }
-  @media(max-width:400px) {
-    .review .review-meta>button svg {display:none}
   }
 }

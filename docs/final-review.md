@@ -32,9 +32,15 @@ Open **Round 3 walkthrough** for a guided example. For an independent check, use
 
    > Build a website. Pages: Home, Services, and Contact. Include a booking form. No contact form. We will provide final copy and images. Launch date is 15 June 2027. Done when the booking form sends an email.
 
-4. Open **Sign-off**. The deadline should still be 27 June. Trace the booking form back to the revision. Mark a booking check as failed, record a test issue, and print the handover PDF. A failed check must remain visible. Change the expected result of a passed check to verify that a retest is required.
+4. Open **Sign-off**. The deadline should still be 27 June. Trace the booking form back to the revision. Mark a booking check as failed and record a test issue. Choose **Export handover → Handover PDF**. Check that the issue appears in the PDF and blocks sign-off. Mark another check as passed, select the **Passed** filter and type a new expected result. The list should switch to **All**, the check should return to **Pending** and the field should keep focus as you type.
 
 5. On a private test device, enable autosave. Reload, select **Projects**, reopen the report, check the issue note and review decisions, then delete the test copy from Projects.
+
+## Review on a phone or with a keyboard
+
+- At 320–390 pixels wide, switch between **Analysis**, **Clarification** and **Delivery**. Try all seven tabs. Check that the page fits the screen and that actions leave room to edit the last field.
+- Open **Tools** or **Export handover** using Enter. Press Escape and verify that focus returns to the control that opened the menu. Select **Quote Guard** from the tools menu to inspect the quotes in **Evidence**.
+- On desktop, focus a sign-off check derived from the original request. Its highlight should match the quoted words. A custom check should have no selected source quote.
 
 ## Architecture
 

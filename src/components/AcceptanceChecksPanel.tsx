@@ -1,8 +1,11 @@
 import { inspectReview } from '../../server/src/intelligence.js';
-import { useState, type FormEvent } from 'react';
+import { useDisclosure } from './useDisclosure';
+import { useState, type ReactNode, type FormEvent } from 'react';
 import {
   CheckCircle2,
   Clock,
+  ChevronDown,
+  Printer,
   Copy,
   Download,
   Plus,
@@ -15,6 +18,8 @@ import { acceptanceSummary, syncAcceptanceChecks } from '../../server/src/accept
 import { formatHandoverReport } from '../engine/export';
 
 interface Props {
+  trail: ReactNode;
+  onInspect: (id: string) => void;
   print: () => void;
   statusFilter: 'all' | AcceptanceStatus;
   setStatusFilter: (filter: 'all' | AcceptanceStatus) => void;
@@ -27,7 +32,11 @@ interface Props {
 
 export function AcceptanceChecksPanel({
   result,
-  print, statusFilter, setStatusFilter,
+  print,
+  trail,
+  onInspect,
+  statusFilter,
+  setStatusFilter,
   checks,
   onChangeChecks,
   copy,
@@ -36,15 +45,34 @@ export function AcceptanceChecksPanel({
   const [newDeliverable, setNewDeliverable] = useState('');
   const [newExpected, setNewExpected] = useState('');
 
+  const handover = useDisclosure();
   const stats = acceptanceSummary(checks);
   const visible = checks.filter((c) => statusFilter === 'all' || c.status === statusFilter);
 
+  const hidesPending = statusFilter === 'passed' || statusFilter === 'failed';
+
   function updateCheck(id: string, patch: Partial<AcceptanceCheck>) {
+    const needsRetest = patch.deliverable !== undefined || patch.expectedResult !== undefined;
+    // Keep the keyed input mounted when the first keystroke invalidates a previous result.
+    if (needsRetest && hidesPending) {
+      const field = document.activeElement;
+      setStatusFilter('all');
+      notify('Moved to Pending for retesting. Showing all checks.');
+      requestAnimationFrame(() => {
+        if (field === document.activeElement) field?.scrollIntoView({ block: 'nearest' });
+      });
+    }
     onChangeChecks(
-      checks.map((c) => (c.id === id ? {
-        ...c, ...patch, editedByUser: true,
-        status: patch.deliverable !== undefined || patch.expectedResult !== undefined ? 'pending' : patch.status ?? c.status,
-      } : c)),
+      checks.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              ...patch,
+              editedByUser: true,
+              status: needsRetest ? 'pending' : (patch.status ?? c.status),
+            }
+          : c,
+      ),
     );
   }
 
@@ -52,8 +80,8 @@ export function AcceptanceChecksPanel({
     e.preventDefault();
     const title = newDeliverable.trim();
     if (!title) return;
-    const expected =
-      newExpected.trim() || 'Reviewed and signed off by both developer and client.';
+    if (hidesPending) setStatusFilter('all');
+    const expected = newExpected.trim() || 'Reviewed and signed off by both developer and client.';
     onChangeChecks([
       ...checks,
       {
@@ -82,19 +110,10 @@ export function AcceptanceChecksPanel({
   }
 
   return (
-    <div className="r3-panel">
-      <div className="row section-heading">
-        <div>
-          <h2>Acceptance &amp; sign-off checks</h2>
-          <p className="r3-subtitle">
-            Confirmed deliverables become editable sign-off checks with expected results. Mark each
-            check passed, failed, or pending. Handover exports include your notes. For PDF select Save as PDF in the print dialog.
-          </p>
-        </div>
-        <div className="buttons">
-          <button type="button" className="primary" disabled={!checks.length} onClick={print}>
-            Handover PDF
-          </button>
+    <div className="r3-panel signoff">
+      <div className="signoff-heading">
+        <h2>Sign-off checks</h2>
+        <div className="signoff-tools">
           <button
             type="button"
             className="secondary"
@@ -108,59 +127,62 @@ export function AcceptanceChecksPanel({
             <RefreshCw size={15} />
             Sync
           </button>
-          <button
-            type="button"
-            className="secondary"
-            disabled={!checks.length}
-            onClick={() => copy(formatHandoverReport(result, checks))}
-          >
-            <Copy size={15} />
-            Copy handover
-          </button>
-          <button
-            type="button"
-            className="primary"
-            disabled={!checks.length}
-            onClick={downloadHandover}
-          >
-            <Download size={15} />
-            Handover .md
-          </button>
+          <details ref={handover.ref} className="review-tools handover-tools">
+            <summary>
+              Export handover <ChevronDown size={15} />
+            </summary>
+            <div
+              className="review-links"
+              onClick={(e) => {
+                if ((e.target as HTMLElement).closest('button')) handover.close();
+              }}
+            >
+              <p>Includes your verification notes. For a PDF, choose Save as PDF when printing.</p>
+              <button type="button" disabled={!checks.length} onClick={print}>
+                <Printer size={16} /> Handover PDF
+              </button>
+              <button type="button" disabled={!checks.length} onClick={downloadHandover}>
+                <Download size={16} /> Handover .md
+              </button>
+              <button
+                type="button"
+                disabled={!checks.length}
+                onClick={() => copy(formatHandoverReport(result, checks))}
+              >
+                <Copy size={16} /> Copy handover
+              </button>
+            </div>
+          </details>
         </div>
       </div>
-
-      {/* Progress & Status Summary */}
-      <div className="r3-acceptance-summary">
-        <div className="row">
-          <strong>
-            {stats.passed} of {stats.total} passed ({stats.percent}%)
-          </strong>
-          <span className="r3-diff-stats">
-            <span className="badge confirmed">{stats.passed} Passed</span>
-            <span className="badge missing">{stats.failed} Failed</span>
-            <span className="badge unclear">{stats.pending} Pending</span>
-          </span>
-        </div>
-        {stats.total > 0 && (
-          <progress
-            className="review-progress"
-            aria-label="Acceptance check progress"
-            max={stats.total}
-            value={stats.passed}
-          />
+      <div className="signoff-progress" role="status">
+        {stats.total > 0 ? (
+          <>
+            <strong>
+              {stats.passed} of {stats.total} passed
+            </strong>
+            <progress
+              className="review-progress"
+              aria-label="Acceptance check progress"
+              max={stats.total}
+              value={stats.passed}
+            />
+            <span>{stats.percent}%</span>
+          </>
+        ) : (
+          <p>Confirm a deliverable in Client reply or add a custom check below.</p>
         )}
-        <p className="r3-hint">
-          {stats.total === 0
-            ? 'No confirmed deliverables yet. Confirm requirements via Client reply or add a custom sign-off check below.'
-            : stats.readyForSignOff && !inspectReview(result).blocked
-              ? 'All sign-off checks have passed. Ready to export the final handover report.'
-              : stats.readyForSignOff ? 'Resolve the outstanding review checks before sign-off.'
-              : `${stats.failed} failed and ${stats.pending} pending checks remain before final sign-off.`}
-        </p>
+        {stats.readyForSignOff && stats.total > 0 && (
+          <p>
+            {inspectReview(result).blocked
+              ? 'Resolve the outstanding review checks before sign-off.'
+              : 'All checks passed. The handover report is ready.'}
+          </p>
+        )}
       </div>
-
+      {trail}
       {checks.length > 0 && (
-        <div className="filters">
+        <div className="finding-filters" role="group" aria-label="Filter sign-off checks">
           {(
             [
               { key: 'all', label: `All (${stats.total})` },
@@ -181,9 +203,24 @@ export function AcceptanceChecksPanel({
         </div>
       )}
 
+      {checks.length > 0 && !visible.length && (
+        <p role="status">
+          No {statusFilter} checks.{' '}
+          <button className="back" onClick={() => setStatusFilter('all')}>
+            Show all checks
+          </button>
+        </p>
+      )}
       <div className="r3-stack">
         {visible.map((check) => (
-          <article key={check.id} id={'test-' + check.id} tabIndex={-1} className={'r3-check-card status-' + check.status}>
+          <article
+            key={check.id}
+            onFocus={() => onInspect(check.id)}
+            onPointerDown={() => onInspect(check.id)}
+            id={'test-' + check.id}
+            tabIndex={-1}
+            className={'r3-check-card status-' + check.status}
+          >
             <div className="row r3-check-head">
               <div className="r3-check-meta">
                 <span className="r3-cat-label">{check.category}</span>
@@ -235,7 +272,7 @@ export function AcceptanceChecksPanel({
 
             <div className="r3-check-fields">
               <label className="field">
-                <span>Check</span>
+                <span>What to verify</span>
                 <input
                   type="text"
                   value={check.deliverable}
@@ -253,7 +290,7 @@ export function AcceptanceChecksPanel({
               <label className="field">
                 <span>
                   {check.status === 'failed'
-                    ? 'Outstanding issue details (included in handover report)'
+                    ? 'What failed? Include notes for handover.'
                     : 'Verification notes (optional)'}
                 </span>
                 <input
@@ -261,8 +298,8 @@ export function AcceptanceChecksPanel({
                   value={check.notes}
                   placeholder={
                     check.status === 'failed'
-                      ? 'Describe what failed and what must be fixed before sign-off…'
-                      : 'Add test browser, screenshot link, or sign-off note…'
+                      ? 'What needs to change?'
+                      : 'Browser, screenshot link or note'
                   }
                   onChange={(e) => updateCheck(check.id, { notes: e.target.value })}
                 />
@@ -276,7 +313,7 @@ export function AcceptanceChecksPanel({
         <input
           type="text"
           aria-label="New sign-off check"
-          placeholder="Add custom deliverable check (e.g., Mobile navigation menu)…"
+          placeholder="New check, e.g. mobile navigation"
           value={newDeliverable}
           onChange={(e) => setNewDeliverable(e.target.value)}
         />

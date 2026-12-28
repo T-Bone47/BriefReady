@@ -2,8 +2,6 @@
 @media screen {
   .review .review-health[open] {padding: 8px clamp(14px, 2vw, 28px) 18px; border: 1px solid var(--border); border-radius: 12px}
   .review .review-health[open] > summary {border-bottom: 1px solid var(--rule); padding-bottom: 8px}
-  .review .review-health > summary small {display:inline; margin-left:auto; font-size:12px}
-  .review .review-health[open] > summary small {display: none}
   .review .health-actions {display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); margin: 18px 0 24px}
   .health-actions button {display:grid; gap:6px; align-content:start; text-align:left; padding:6px 18px; min-width:0}
   .health-actions button + button {border-left:1px solid var(--border)}
@@ -76,7 +74,6 @@
   .approval-page .pdf-text small {display:block}
   .approval-page small, .approval-signatures .sign-line {color:var(--muted); font:12px var(--label)}
   @media (max-width: 720px) {
-    .review .review-health > summary small {display:none}
     .review .health-actions {grid-template-columns:1fr; margin:4px 0 10px}
     .health-actions button {gap:2px; padding:12px 0}
     .health-actions button + button {border:0; border-top:1px solid var(--rule)}
