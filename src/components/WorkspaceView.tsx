@@ -6,6 +6,7 @@ import { ApprovalSheet } from './ApprovalSheet';
 import { ReviewHealth } from './ReviewHealth';
 import { EvidenceTrail } from './EvidenceTrail';
 import { statusNames, statuses } from './IntakeView';
+import { useDisclosure } from './useDisclosure';
 import { ProposalBoard } from './ProposalBoard';
 import { recordActivity } from '../engine/proposalReview';
 import { Findings } from './Findings';
@@ -127,7 +128,9 @@ export function WorkspaceView({
 }: Props) {
   const approval = useRef<HTMLDialogElement>(null);
   const [checkFilter, setCheckFilter] = useState<'all' | AcceptanceStatus>('all');
+  const [inspectedCheck, setInspectedCheck] = useState('');
   function openCheck(id:string) {
+    setInspectedCheck(id);
     setCheckFilter('all');
     goTo('Sign-off');
     requestAnimationFrame(() => {
@@ -300,29 +303,19 @@ export function WorkspaceView({
       setAutosave(false);
     }
   }, [autosave, projectId, tour, initial, result, draftReply, revisedDraft, revisions, selectedVersion, tab]);
-  const tools = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const menu = tools.current;
-    function dismiss(event: Event) {
-      if (menu?.open && !menu.contains(event.target as Node)) menu.open = false;
-    }
-    function escape(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || !menu?.open || menu.querySelector('dialog[open]')) return;
-      menu.open = false;
-      menu.querySelector('summary')?.focus();
-    }
-    document.addEventListener('pointerdown', dismiss);
-    document.addEventListener('focusin', dismiss);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', dismiss);
-      document.removeEventListener('focusin', dismiss);
-      document.removeEventListener('keydown', escape);
-    };
-  }, []);
+  const tools = useDisclosure();
 
   const { requirements, briefFields, questions, checklist } = result;
   const acceptanceChecks = result.acceptanceChecks ?? [];
+  // A sign-off check should trace its own verified source, never a previous finding.
+  const visibleChecks = tab === 'Sign-off'
+    ? acceptanceChecks.filter(check => checkFilter === 'all' || check.status === checkFilter)
+    : [];
+  const selectedCheck = visibleChecks.find(check => check.id === inspectedCheck) ?? visibleChecks[0];
+  const checkSource = selectedCheck?.sourceQuote && requirements.find(item =>
+    'acc-' + item.id === selectedCheck.id && item.status === 'confirmed' &&
+    item.guardVerified && item.sourceQuote === selectedCheck.sourceQuote
+  );
   const acceptedReplyCount = (result.replyEvidence ?? []).reduce(
     (sum, rec) => rec.revision ? sum : sum + rec.proposals.filter((p) => p.decision === 'accepted').length,
     0,
@@ -567,8 +560,8 @@ export function WorkspaceView({
 
   const needed = coverage.rows.length - coverage.settled;
   const headline = needed
-    ? needed + (needed === 1 ? ' decision' : ' decisions') + ' needed before kickoff'
-    : 'All five kickoff decisions confirmed';
+    ? needed + (needed === 1 ? ' kickoff decision open' : ' kickoff decisions open')
+    : 'Kickoff decisions confirmed';
   const missing = coverage.rows
     .filter((row) => row.state !== 'Confirmed')
     .map((row) => (row.name === 'Definition of done' ? 'sign-off criteria' : row.name.toLowerCase()));
@@ -637,7 +630,7 @@ export function WorkspaceView({
       <section className="report-title">
         <div className="review-meta">
           <span>
-            Scope review <span>/ {result.requestId}</span>
+            Scope review <span>· {result.requestId}</span>
             <time dateTime={result.analyzedAt}>
               {' '}
               ·{' '}
@@ -665,53 +658,30 @@ export function WorkspaceView({
               type="button"
               className={'save-indicator ' + (saveError ? 'error' : autosave ? 'saved' : 'unsaved')}
               aria-pressed={autosave}
+              aria-label={autosave ? 'Pause autosave' : 'Enable autosave'}
               onClick={toggleAutosave}
-              title={
-                autosave
-                  ? 'Changes are automatically saved in this browser. Click to pause autosave.'
-                  : 'Changes stay in memory only. Click to enable local browser autosave.'
-              }
+              title={autosave ? 'Saved in this browser. Click to pause autosave.' :
+                'Enable autosave in this browser'}
             >
-              {saveError
-                ? 'Save failed · Unsaved'
-                : autosave
-                  ? 'Autosaved locally'
-                  : hasSavedCopy
-                    ? 'Autosave off · Edits unsaved'
-                    : isDirty
-                      ? 'Unsaved changes'
-                      : 'Not saved'}
+              {saveError ? 'Save failed' : autosave ? 'Saved locally' :
+                isDirty ? 'Unsaved' : 'Autosave off'}
             </button>
           )}
-          <button onClick={leave}>
-            <ArrowLeft size={15} />
-            {tour ? 'Exit demo' : 'Edit request'}
-          </button>
-          <details ref={tools} className="review-tools">
-            <summary>
-              Report tools <ChevronDown size={14} />
+          {tour && <button onClick={leave}><ArrowLeft size={15} /> Exit demo</button>}
+          <details ref={tools.ref} className="review-tools">
+            <summary aria-label="Report tools">
+              <span className="tools-full">Report tools</span><span className="tools-short">Tools</span> <ChevronDown size={15} />
             </summary>
             <div
               className="review-links"
               onClick={(e) => {
-                if (
-                  (e.target as HTMLElement).closest('button') &&
-                  !tools.current?.querySelector('dialog[open]') &&
-                  tools.current
-                ) {
-                  tools.current.open = false;
-                  tools.current.querySelector('summary')?.focus();
-                }
+                if ((e.target as HTMLElement).closest('button')) tools.close();
               }}
             >
               <span className="mobile-report-id">Review {result.requestId}</span>
               {!tour && (
-                <button
-                  className="back save-toggle"
-                  aria-pressed={autosave}
-                  onClick={toggleAutosave}
-                >
-                  {autosave ? 'Autosave on' : 'Enable autosave'}
+                <button className="back" onClick={leave}>
+                  <ArrowLeft size={16} /> Edit request
                 </button>
               )}
               <button
@@ -731,7 +701,7 @@ export function WorkspaceView({
               <button
                 className="quote-rate"
                 onClick={() => {
-                  setTab('Evidence');
+                  goTo('Evidence');
                   const guard = document.querySelector<HTMLDetailsElement>('details.guard');
                   if (guard) {
                     guard.open = true;
@@ -769,13 +739,13 @@ export function WorkspaceView({
           <h1 tabIndex={-1}>{headline}</h1>
           <div className="summary-counts">{guidance}</div>
         </div>
+        <ReviewHealth result={result} comparison={scopeComparison} navigate={goTo} check={openCheck} approve={previewSheet} guidance={guidance}/>
         {!guided && <div className="action-dock">
           <button className="primary" onClick={act}>
             {actionLabel} <ArrowRight size={18} />
           </button>
         </div>}
       </section>
-      <ReviewHealth result={result} comparison={scopeComparison} navigate={goTo} check={openCheck} approve={previewSheet}/>
       <dialog ref={approval} className="approval-preview" aria-label="Client approval sheet">
         <div className="approval-toolbar">
           <button className="secondary" onClick={()=>approval.current?.close()}>Close preview</button>
@@ -824,18 +794,9 @@ export function WorkspaceView({
       {!tour && !autosave && !saveError && isDirty && (
         <div className="notice unsaved-banner" role="status">
           <span>
-            {hasSavedCopy
-              ? 'Autosave is off — new edits are not saved. Refreshing will revert to your last saved snapshot.'
-              : 'Changes are not saved — refreshing this page will lose your review progress.'}
+            {hasSavedCopy ? 'Refreshing will restore your last saved copy.' : 'Refreshing will discard your changes.'}
           </span>
-          <div className="buttons">
-            <button type="button" className="secondary" onClick={toggleAutosave}>
-              Enable autosave
-            </button>
-            <button type="button" className="secondary" onClick={exportProject}>
-              <Download size={14} /> Export project
-            </button>
-          </div>
+          <button type="button" onClick={toggleAutosave}>Turn on autosave</button>
         </div>
       )}
       {guided && (
@@ -973,17 +934,17 @@ export function WorkspaceView({
       )}
       <div className="workspace" data-view={tab}>
         <div ref={reportNav} className="stage-nav" role="group" aria-label="Report sections">
-          {stages.map(({ name, sections }) => {
+          {stages.map(({ name, sections }, step) => {
             const here = sections.includes(tab);
             return (
               <div key={name} className="stage" data-current={here}>
-                <span className="stage-name">{name}</span>
+                <span className="stage-name"><span aria-hidden="true">0{step + 1}</span>{name}</span>
                 <button
                   className="stage-picker"
                   aria-pressed={here}
                   onClick={() => goTo(here ? tab : sections[0])}
                 >
-                  {name}
+                  <span aria-hidden="true">0{step + 1}</span>{name}
                 </button>
                 <div role="group" aria-label={name} className="stage-sections">
                   {sections.map((section) => {
@@ -1010,14 +971,13 @@ export function WorkspaceView({
           })}
         </div>
         <OriginalRequestPanel
-          trace={tab === 'Evidence' ? trace : ''}
+          trace={tab === 'Evidence' ? trace : (checkSource && checkSource.id) || ''}
           result={result}
           copy={copy}
-          active={active}
+          active={tab === 'Evidence' ? active : ''}
           select={openEvidence}
         />
         <section key={tab} className="sheet output">
-          {tab === 'Sign-off' && <EvidenceTrail result={result} inspect={openEvidence} check={openCheck} />}
           {tab === 'Evidence' && (
             <>
               <Findings
@@ -1292,7 +1252,10 @@ export function WorkspaceView({
           )}
 
           {tab === 'Sign-off' && (
-            <AcceptanceChecksPanel statusFilter={checkFilter} setStatusFilter={setCheckFilter}
+            <AcceptanceChecksPanel
+              onInspect={setInspectedCheck}
+              trail={<EvidenceTrail result={result} inspect={openEvidence} check={openCheck} />}
+              statusFilter={checkFilter} setStatusFilter={setCheckFilter}
               print={() => setHandover('handover')}
               result={result}
               checks={acceptanceChecks}
@@ -1391,7 +1354,7 @@ export function WorkspaceView({
             </button>
           )}
           {tab === 'Sign-off' && (
-            <button className="primary next" onClick={() => goTo('Checklist')}>
+            <button className="secondary next" onClick={() => goTo('Checklist')}>
               Review checklist <ArrowRight size={16} />
             </button>
           )}

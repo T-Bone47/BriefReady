@@ -64,7 +64,7 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
       el.scrollTop = previous;
     };
   }, [trace, fullText]);
-  const { rows: tracked, settled, percent } = readiness(result);
+  const { rows: tracked, settled } = readiness(result);
   return (
     <aside className="sheet source">
       <div className="row">
@@ -186,7 +186,7 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
         >
           <b>Kickoff decisions</b>
           <span>
-            <strong aria-live="polite">{settled} / {tracked.length}</strong> · {percent}%
+            <strong aria-live="polite">{settled} / {tracked.length}</strong>
           </span>
           <ChevronDown size={16} />
         </button>
@@ -215,7 +215,7 @@ export function OriginalRequestPanel({ result, active, trace, select, copy }: Pr
             </button>
           ))}
           <small>
-            Each confirmed decision verified in the original request or an accepted client reply counts for 20%. Manual edits and checklist ticks do not inflate this score.
+            Each decision needs a verified quote from the request or an accepted reply.
           </small>
         </div>
       </div>

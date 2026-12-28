@@ -7,12 +7,16 @@
   }
   .review .report-title {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0,1fr) auto;
     align-items: center;
-    gap: 5px 20px;
+    gap: 6px 20px;
     padding: 0;
-    margin: 16px 0 8px;
+    margin: 10px 0 16px;
   }
+  .review-headline {grid-column:1}
+  .review .action-dock {grid-area:2/2; justify-self:end}
+  .review .review-health {grid-column:1/-1}
+  .compact-guidance, .tools-short {display:none}
   .review-meta, .review-meta > button, .review-tools summary, .review .review-links > button {
     display: flex;
     align-items: center;
@@ -24,20 +28,13 @@
   }
   .review-meta {grid-column: 1/-1; gap: 10px 16px; flex-wrap: wrap}
   .review-meta > button.save-indicator {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 28px;
-    padding: 3px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--well);
-    font: 650 11px/1.2 var(--mono);
-    letter-spacing: .04em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    flex-shrink: 0;
+    display:inline-flex;
+    gap:7px;
+    min-height:36px;
+    font:600 13px/1.35 var(--label);
   }
+  .review-meta > button.save-indicator:hover, .review-meta > button.board-trigger:hover,
+  .review-meta .review-tools summary:hover {text-decoration:underline;text-underline-offset:4px}
   .review-meta > button.save-indicator::before {
     content: '';
     width: 7px;
@@ -46,21 +43,9 @@
     background: currentColor;
     flex-shrink: 0;
   }
-  .review-meta > button.save-indicator.unsaved {
-    color: var(--amber);
-    background: var(--amber-light);
-    border-color: color-mix(in srgb, var(--amber) 38%, var(--paper));
-  }
-  .review-meta > button.save-indicator.saved {
-    color: var(--green);
-    background: var(--green-light);
-    border-color: color-mix(in srgb, var(--green) 38%, var(--paper));
-  }
-  .review-meta > button.save-indicator.error {
-    color: var(--red);
-    background: var(--red-light);
-    border-color: color-mix(in srgb, var(--red) 38%, var(--paper));
-  }
+  .review-meta > button.save-indicator.unsaved {color:var(--amber)}
+  .review-meta > button.save-indicator.saved {color:var(--green)}
+  .review-meta > button.save-indicator.error {color:var(--red)}
   .unsaved-banner {
     display: flex;
     align-items: center;
@@ -74,31 +59,28 @@
     border-left: 3px solid var(--amber);
     font: 600 13px/1.45 var(--label);
   }
-  .unsaved-banner .buttons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+  .unsaved-banner > button {
+    text-decoration:underline;
+    text-underline-offset:3px;
+    font-weight:700;
+    min-height:32px;
   }
-  .unsaved-banner .secondary {
-    min-height: 32px;
-    padding: 4px 10px;
-    font-size: 12px;
-    color: var(--ink);
+  .review-meta > span {
+    margin-right:auto;
+    font:600 12px/1.45 var(--mono);
+    color:var(--muted);
+    letter-spacing:.035em;
   }
-  .review-meta > span, .review .source h2, .stage-name, .ask-client strong {
-    font: 600 11px/1.45 var(--mono);
-    text-transform: uppercase;
-    letter-spacing: .11em;
-    color: var(--muted);
-  }
-  .review-meta > span {margin-right: auto; color: var(--amber)}
+  .review .source h2, .ask-client strong {font:700 14px/1.4 var(--label);color:var(--ink);letter-spacing:normal;text-transform:none}
+  .ask-client strong {color:var(--accent);font-size:13px}
+
   .review-meta time {color: var(--muted); letter-spacing: .03em}
   .review-tools summary {list-style: none}
   .review-tools summary::-webkit-details-marker {display: none}
-  .review-tools[open] summary svg {transform: rotate(180deg)}
+  .review-tools[open] > summary svg:last-child {transform: rotate(180deg)}
   .review .review-tools .review-links {
     display: grid;
-    width: min(290px, 90vw);
+    width: min(284px, calc(100vw - 48px));
     max-height: 65dvh;
     overflow-y: auto;
     position: absolute;
@@ -125,15 +107,20 @@
     box-shadow: none;
   }
   .review .review-links > button:hover {background: var(--well)}
+  .review .review-links > button:disabled {color:var(--muted);cursor:not-allowed}
+  .review .review-links > button {font-size:14px}
+  .review-meta .review-tools > summary {font-weight:700}
+  .review .review-links .quote-rate {border-bottom:1px solid var(--rule);border-radius:0}
+
   .review .report-title h1 {
-    font: 550 clamp(29px, 3vw, 42px)/1.14 var(--display);
+    font: 550 clamp(28px, 2.65vw, 38px)/1.16 var(--display);
     color: var(--ink);
     letter-spacing: -.04em;
     margin: 0;
   }
   .review .summary-counts {
     display: block;
-    margin: 10px 0 0;
+    margin: 5px 0 0;
     padding: 0;
     font: 500 14px/1.5 var(--label);
     color: var(--muted);
@@ -147,10 +134,9 @@
     min-height: 50px;
     font: 700 15px var(--label);
   }
-  .review .review-health {margin: 0 0 14px; background: none; border: 0; box-shadow: none}
-  .review .review-health summary {padding: 0; min-height: 36px; font-size: 13px; justify-content: start}
+  .review .review-health {margin:0; background: none; border: 0; box-shadow: none}
+  .review .review-health > summary {padding:0;min-height:34px;font-size:14px;justify-content:start;gap:8px}
   .review .review-health summary span {margin-right: 0; font-weight: 500; color: var(--muted)}
-  .review .review-health summary small {display: none}
   .review .review-health[open] {padding: 10px; background: var(--paper)}
   .review .workspace {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
@@ -188,30 +174,47 @@
     border-bottom: 1px solid var(--border);
     padding: 10px 0 7px;
   }
-  .stage {padding: 0 10px}
+  .stage {padding: 0 12px}
   .stage + .stage {border-left: 1px solid var(--rule)}
-  .stage-name {display: block; margin: 0 8px 3px}
-  .stage-sections {display: flex; gap: 2px}
-  .stage-nav button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: 1;
-    gap: 6px;
-    min-height: 38px;
-    padding: 2px;
-    border-radius: 6px;
-    font: 650 13px/1.2 var(--label);
-    color: var(--muted);
+  .stage-name {
+    display:flex;
+    gap:8px;
+    align-items:center;
+    margin:0 6px 4px;
+    font:700 15px/1.5 var(--label);
+    color:var(--ink);
   }
-  .stage-nav button small {color: inherit; font: 12px var(--mono)}
-  .stage-nav .stage-picker {display: none}
-  .review .stage-nav button[aria-pressed=true] small {color: inherit}
-  .stage-nav button:hover {background: var(--well)}
-  .stage-nav button[aria-pressed=true] {color: var(--on); background: var(--accent)}
-  .review .source {top: 83px}
+  .stage-name span, .stage-picker span {font:600 12px var(--mono);color:var(--muted)}
+  .stage[data-current=true] .stage-name, .stage[data-current=true] .stage-name span {color:var(--accent)}
+  .stage-sections {display:flex;gap:4px}
+  .stage-nav button {
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex:1;
+    gap:6px;
+    min-height:38px;
+    padding:3px;
+    font:560 14px/1.3 var(--label);
+    color:var(--muted);
+    border-bottom:2px solid transparent;
+  }
+  .stage-nav button small {color:inherit;font:12px var(--mono)}
+  .stage-nav .stage-picker {display:none}
+  .stage-nav button:hover {background:var(--well)}
+  .stage-nav .stage-sections button[aria-pressed=true] {
+    color:var(--accent);
+    font-weight:720;
+    border-color:currentColor;
+    background:color-mix(in srgb,var(--accent) 7%,transparent);
+  }
+  .review .source {top:90px}
+  html:has(.review) {scroll-padding-top:96px;scroll-padding-bottom:16px}
+  .review .workspace {scroll-margin:0}
+  .review .workspace :is(button,input,textarea,select,summary) {scroll-margin-block:8px}
+  .review :is(.guard, .source-text, .decision-row, .finding-proof, .stage-nav) {scroll-margin-top:6px}
+
   .review .source:has(details[open], .source-text.full) {position: static}
-  .review :is(.guard, .source-text, .decision-row, .finding-proof, .stage-nav) {scroll-margin-top: 105px}
   .review .source .reply-evidence-box summary {display: list-item}
 
   .review .source .buttons .icon {width: 34px; height: 34px; min-height: 34px; background: none; border: none}
@@ -227,7 +230,7 @@
     max-height: 12em;
     box-shadow: none;
   }
-  .review .source-text.short {font-size: clamp(21px, 2vw, 28px); line-height: 1.5}
+  .review .source-text.short {font-size:clamp(20px,1.75vw,25px);line-height:1.48;text-wrap:pretty}
   .review .source-text.full {max-height: none}
   .review .source-text button {
     font: inherit;
@@ -265,7 +268,7 @@
   .review .decision-row {font: 500 14px/1.35 var(--label); min-height: 39px}
   .review .decision-row:has([aria-label="Open"]) {border: none; padding-left: 0}
   .review .decision-row:hover {color: var(--accent)}
-  .review .decisions small {font: 12px/1.55 var(--label); color: var(--muted)}
+  .review .decisions small {font: 13px/1.55 var(--label); color: var(--muted)}
   .review .findings h2 {font: 550 24px/1.3 var(--display); letter-spacing: -.035em; margin: 0}
   .review .findings > .row span {font: 13px/1.4 var(--label); color: var(--muted)}
   .finding-filters {
@@ -282,7 +285,7 @@
     color: var(--muted);
   }
   .finding-filters button[aria-pressed=true] {border-color: var(--accent); color: var(--accent); font-weight: 750}
-  .review-finding {border-bottom: 1px solid var(--rule); scroll-margin: 90px 0 18px}
+  .review-finding {border-bottom: 1px solid var(--rule); scroll-margin: 8px 0 18px}
   .finding-toggle {
     display: flex;
     text-align: left;
@@ -299,7 +302,7 @@
   .finding-toggle:is(:hover,[aria-expanded=true]) b, .finding-filters button:hover {color: var(--accent)}
   .finding-toggle .badge {padding: 4px 8px; border-radius: 4px; font: 700 12px/1.2 var(--label); white-space: nowrap; flex-shrink: 0}
   .finding-toggle :is(.blocked,.resolved) {background: var(--well); color: var(--ink)}
-  .finding-body {padding-bottom: 12px; font: 14px/1.55 var(--label)}
+  .finding-body {padding-bottom: 14px; font: 15px/1.55 var(--label)}
   .finding-body > p {color: var(--muted); margin-bottom: 10px}
   .ask-client {border-left: 3px solid var(--accent); padding: 12px 16px; background: color-mix(in srgb, var(--well) 32%, transparent)}
   .ask-client p {margin: 5px 0}
@@ -315,7 +318,93 @@
   .finding-note input {flex: 1; min-width: 130px}
   .finding-body > div:has(.finding-proof) {display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 14px}
   .finding-proof[open] {width: 100%}
-  .review .evidence-trail {margin: 18px 0 0}
+  .review .evidence-trail {
+    margin:12px 0 0;
+    padding:0;
+    background:none;
+    border:0;
+    box-shadow:none;
+  }
+  .review .evidence-trail > summary {font:650 14px/1.45 var(--label);min-height:40px}
+  .review .signoff {padding:0;gap:12px}
+  .signoff-heading, .signoff-tools, .signoff-progress {
+    display:flex;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:8px 14px;
+  }
+  .signoff-heading {justify-content:space-between}
+  .review .signoff-heading h2 {font:550 24px/1.25 var(--display);margin:0;letter-spacing:-.03em}
+  .signoff-tools {margin-left:auto}
+  .signoff-tools .secondary {font:650 14px var(--label);background:none;box-shadow:none;border:none;color:var(--accent);padding:6px}
+  .signoff-tools .secondary:hover {background:var(--well)}
+  .review .handover-tools > summary {
+    background:var(--accent);
+    color:var(--on);
+    border-radius:6px;
+    padding:10px 14px;
+    min-height:42px;
+    gap:10px;
+    font-size:14px;
+  }
+  .handover-tools .review-links p {font:500 13px/1.5 var(--label);padding:8px 12px;color:var(--muted);margin:0}
+  .signoff-progress {font:550 14px/1.45 var(--label);color:var(--muted)}
+  .signoff-progress strong {color:var(--ink)}
+  .signoff-progress p {flex-basis:100%;margin:0}
+  .review .signoff-progress progress {flex:1;min-width:60px;width:auto;height:6px;margin:0}
+  .review .signoff .evidence-trail {margin:0}
+  .review .signoff .finding-filters {margin:0;justify-content:space-between}
+  .signoff .finding-filters button {min-height:40px;font-size:14px}
+  .review .signoff .r3-stack {gap:18px}
+  .review .signoff .r3-check-card {
+    background:none;
+    border:none;
+    border-radius:0;
+    box-shadow:none;
+    padding:4px 0;
+    gap:12px;
+  }
+  .review .signoff .r3-check-card + .r3-check-card {border-top:1px solid var(--rule);padding-top:18px}
+  .review .signoff .r3-cat-label {font:700 15px var(--label);letter-spacing:normal;text-transform:none;color:var(--ink)}
+  .review .signoff .r3-source-pill {
+    background:none;
+    border:0;
+    font:500 14px/1.5 var(--label);
+    color:var(--muted);
+    padding:0;
+    white-space:normal;
+    overflow-wrap:anywhere;
+    max-width:100%;
+  }
+  .review .signoff .r3-check-meta {min-width:0;max-width:100%}
+  .review .signoff .r3-status-btn {font:650 13px var(--label);min-height:36px;border-radius:6px}
+  .review .signoff .r3-status-btn:not([aria-pressed=true]) {background:transparent;border-color:transparent}
+  .review .signoff .r3-status-btn:hover {border-color:currentColor}
+  .review .signoff .r3-status-group {gap:4px}
+  .review .signoff .r3-check-fields {gap:12px}
+  .review .signoff .r3-check-fields .field > span {font:650 14px/1.45 var(--label);text-transform:none;letter-spacing:normal;color:var(--ink)}
+  .review .signoff .r3-check-fields :is(input,textarea) {font:470 15px/1.5 var(--label);border-radius:6px;padding:9px 12px}
+  .review .signoff .r3-add-check-form {background:none;border:0;border-top:1px solid var(--rule);padding:16px 0 0}
+  @media (max-width: 1100px) {
+    .review .signoff .r3-status-btn {padding-inline:7px}
+  }
+  @media (max-width: 700px) {
+    .review .signoff-heading h2 {font-size:21px}
+    .review .signoff {gap:8px}
+    .review .signoff-tools {gap:8px}
+    .review .signoff .r3-status-group {width:100%;justify-content:space-between}
+    .review .signoff .r3-status-btn {min-height:40px}
+    .review .signoff .r3-status-group .icon {min-height:40px}
+    .review .signoff .r3-check-fields :is(input,textarea) {font-size:16px}
+    .review .handover-tools > summary {font-size:13px;min-height:40px;padding:8px 12px}
+  }
+  @media (max-width: 440px) {
+    .review .signoff-tools {width:100%;justify-content:space-between}
+    .review .signoff .r3-status-btn {padding-inline:5px;font-size:12px}
+  }
+  @media (max-width: 374px) {
+    .review .signoff .r3-status-btn svg {display:none}
+  }
 
   @media (max-width: 1100px) {
     .stage-sections svg {display: none}
@@ -335,7 +424,10 @@
     .review .stage-nav {display: flex; gap: 4px; padding: 5px; flex-wrap: wrap; width: 100%}
     .stage {display: contents}
     .stage-name, .stage[data-current=false] .stage-sections {display: none}
-    .stage-nav .stage-picker {display: flex; min-height: 40px}
+    .stage-nav .stage-picker {display:flex;min-height:40px;border-radius:6px;border:0;font:700 14px/1.3 var(--label)}
+    .stage-nav .stage-picker[aria-pressed=true] {color:var(--on);background:var(--accent)}
+    .stage-picker[aria-pressed=true] span {color:inherit}
+    .stage-nav .stage-sections button {font-size:13px}
     .stage-sections {order: 1; flex: 0 0 100%}
     .stage-nav .stage-sections button {border-radius: 0; border-bottom: 2px solid transparent}
     .stage-nav .stage-sections button[aria-pressed=true] {background: none; color: var(--accent); border-color: currentColor}
@@ -344,29 +436,36 @@
   @media (max-width: 700px) {
     header:has(+ .review) .bar {min-height: 52px; height: 56px}
     header:has(+ .review) .brand small, .review-meta time {display: none}
-    .review {padding-bottom: calc(100px + env(safe-area-inset-bottom)); --inset: 16px}
-    .review .report-title {display: block; margin: 6px 0 0}
-    .review .review-meta {gap: 6px 10px}
-    .review-meta > button.save-indicator {font-size: 10px; padding: 3px 8px}
-    .review-meta > span, .review .source h2 {font-size: 10px}
-    .review-meta > span span {display: none}
-    .review-links .mobile-report-id {display: block; padding: 8px 12px; font: 12px var(--mono); color: var(--muted)}
-    .review-meta > button, .review-tools summary {font-size: 12px}
-    .review .report-title h1 {font-size: clamp(25px, 7.4vw, 32px)}
-    .review .summary-counts {margin: 6px 0 0; font-size: 13px}
-    .review .review-health {margin: 0 0 8px}
-    .review .action-dock {
-      position: fixed;
-      inset: auto 0 0;
-      padding: 9px 16px calc(9px + env(safe-area-inset-bottom));
-      background: var(--paper);
-      border-top: 1px solid var(--border);
-      z-index: 8;
+    .review {padding-bottom:calc(26px + env(safe-area-inset-bottom));--inset:16px}
+    .review .report-title {
+      grid-template-columns:auto minmax(0,1fr);
+      margin:3px 0 12px;
+      gap:6px 8px;
     }
-    .review .action-dock .primary {width: 100%; min-height: 47px}
-    .review:has(:is(input,textarea):focus,dialog[open]) .action-dock {display: none}
-    body:has(.review) .toast {bottom: calc(80px + env(safe-area-inset-bottom))}
-    html:has(.review) {scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom))}
+    .review .review-meta {gap:4px 10px;justify-content:space-between}
+    .review-meta > span {display:none}
+    .review-links .mobile-report-id {display:block;padding:8px 12px;font:12px var(--mono);color:var(--muted)}
+    .review-meta > button, .review-meta > button.save-indicator, .review-tools summary {font-size:13px}
+    .review .review-headline {grid-column:1/-1}
+    .review .report-title h1 {font-size:clamp(23px,6.6vw,30px);letter-spacing:-.035em}
+    .review .summary-counts, .review .review-health:not([open]) > summary span {display:none}
+    .review .compact-guidance {display:block}
+    .review .review-health {grid-column:1;min-width:0}
+    .review .review-health[open] {grid-column:1/-1}
+    .review .review-health > summary {font-size:13px;gap:5px;min-height:40px}
+    .review .review-health[open] > summary {flex-wrap:wrap}
+    .review .action-dock {grid-area:auto;grid-column:2;max-width:100%}
+    .review .action-dock .primary {min-height:40px;gap:8px;font-size:13px;padding:8px 12px;line-height:1.35}
+    .review .action-dock .primary svg {flex:none}
+    .review .source .row h2 {font-size:14px}
+    .review .source-text.short {font-size:19px}
+    .review .decision-heading, .review .decision-heading strong {font-size:14px}
+    .review .stage-picker span {display:none}
+    .review .unsaved-banner {padding:6px 10px;gap:0 8px;font-size:13px}
+    .review .review-finding .finding-body {font-size:14px}
+    .review .finding-filters {justify-content:space-between;column-gap:10px}
+    .review .finding-filters button {font-size:13px;min-height:40px}
+    .review .workspace input:not([type=checkbox],[type=radio]), .review .workspace textarea, .review .workspace select {font-size:16px}
     .review .stage-sections svg {display: none}
     .review .findings h2 {font-size: 21px}
     .review .findings > .row span {font-size: 12px}
@@ -377,14 +476,26 @@
     .finding-toggle q {display: inline; margin-left: .4em}
     .review .finding-toggle small {display: block}
     .finding-toggle small {margin-left: 0; font-size: 12px}
-    .review-finding {scroll-margin: 105px 0 12px}
+    .review-finding {scroll-margin: 6px 0 12px}
   }
-  @media (max-width: 360px) {
-    .review-meta > span {letter-spacing: .02em}
-    .review .review-meta {gap: 6px}
-    .finding-filters {gap: 0 8px}
-    .finding-filters button {font-size: 11px}
-    .stage-nav button {font-size: 11px}
+  @media (max-width: 460px) {
+    .tools-full, .review-meta .board-trigger svg {display:none}
+    .tools-short {display:inline}
+    .stage-nav .stage-picker {font-size:13px}
+    .review .review-meta {column-gap:6px}
+    .review .finding-filters {column-gap:8px}
+    .review .finding-filters button {font-size:12px}
+  }
+  @media (max-width: 374px) {
+    .review-meta > button, .review-meta > button.save-indicator, .review-tools summary,
+    .review .review-health > summary, .review .action-dock .primary {font-size:12px}
+    .review .action-dock .primary {padding-inline:8px}
+    .review .action-dock svg, .review .review-health > summary svg {display:none}
+    .review .stage-nav button {font-size:12px;gap:3px}
+  }
+  @media (max-height:480px) {
+    .review .stage-nav {position:static}
+    html:has(.review) {scroll-padding-top:12px}
   }
   @media (prefers-reduced-motion: no-preference) {
     .review .finding-body:not([hidden]), .review .decision-status, .review .output, .review .review-tools[open] .review-links {

@@ -41,13 +41,15 @@ In **Scope diff**, compare a complete revision against the original request or a
 
 Open **Project health** for kickoff decisions, scope stability and test results. Scope impact separates the current brief from proposed revisions and links to affected checks. Expand **Trace requirements to sign-off** in Evidence or Sign-off to follow a topic across the request, replies, revision decisions and current tests.
 
-Choose **Report tools → Client approval sheet** to preview a printable scope agreement. Unresolved terms or manual changes produce a discussion draft. The sheet excludes internal test notes and raw transcripts. A signature line is for the client to complete separately. Scope approval and delivery acceptance are distinct.
+The review has three stages. **Analysis** shows the evidence and brief. **Clarification** groups questions, client replies and scope changes. **Delivery** contains sign-off checks and the checklist. On a phone, tap a stage to see its tabs.
+
+Open **Report tools** (**Tools** on phones) to edit the request, compare versions, inspect Quote Guard or export the review. Choose **Client approval sheet** to preview a printable scope agreement. Unresolved terms or manual changes produce a discussion draft. The sheet excludes internal test notes and raw transcripts. A signature line is for the client to complete separately. Scope approval and delivery acceptance are distinct.
 
 Select **Round 3 walkthrough** to match a reply, accept answers, compare a revised request and try sample sign-off results. This roughly 90-second, three-step tour runs locally and leaves your input intact.
 
 1. **Client reply review (`Client reply` tab).** Paste a client’s follow-up message and match exact Quote-Guard-verified quotes to open questions. Accept or reject each proposed answer individually. Accepted answers update the editable brief, recalculate the kickoff readiness score, sync new deliverables into Sign-off checks, and keep both the original request and client reply visible as evidence.
 2. **Scope comparison (`Scope diff` tab & `POST /api/compare`).** Compare the original request with a revised version to highlight **added**, **changed**, and **removed** requirements—explicitly flagging **deadline changes**—with verbatim source excerpts from both versions and one-click Markdown change-summary export.
-3. **Acceptance checks (`Sign-off` tab).** Turn Quote-Guard-confirmed deliverables (from both the original request and accepted client replies) into editable sign-off checks with concrete expected results. Mark each check **Passed**, **Failed**, or **Pending**, log issue notes, track sign-off progress, and export a shared **Handover & sign-off report** (`.md`, clipboard, or Print / PDF).
+3. **Acceptance checks (`Sign-off` tab).** Turn Quote-Guard-confirmed deliverables (from both the original request and accepted client replies) into editable sign-off checks with concrete expected results. Mark each check **Passed**, **Failed**, or **Pending**, log issue notes and track sign-off progress. Choose **Export handover** to share the report (`.md`, clipboard, or Print / PDF).
 
 ### Check a changing requirement
 
@@ -89,15 +91,15 @@ See [the 200-case local benchmark](docs/benchmark.md) for the test inputs, metri
 
 ### Transfer a project
 
-Use **Export project** in the report, then **Projects → Import project** on another browser. A versioned JSON file preserves the request, replies, current drafts, decisions, edits, comparison versions, checks and private notes. Each import opens a new copy with autosave off. Files are limited to 5 MB.
+Use **Report tools → Export project**, then **Projects → Import project** on another browser. A versioned JSON file preserves the request, replies, current drafts, decisions, edits, comparison versions, checks and private notes. Each import opens a new copy with autosave off. Files are limited to 5 MB.
 
 The file is unencrypted. It excludes provider settings and keys and checks for common credential patterns, but any pasted information can be sensitive. Inspect the text before sharing. Import only trusted files. Validation checks structure and evidence spans and does not authenticate the author.
 
 ### Resume a review
 
-Select **Enable autosave** in a report to keep the review, client replies, compared versions and sign-off notes in this browser. Use **Projects** on the home screen to reopen or delete it. Disabling autosave leaves the last saved copy intact. Storage is unencrypted and specific to this browser and site. Avoid shared devices. Without autosave, export before leaving.
+Select **Autosave off** or **Unsaved** at the top of a report to keep the review, client replies, compared versions and sign-off notes in this browser. Use **Projects** on the home screen to reopen or delete it. Disabling autosave leaves the last saved copy intact. Storage is unencrypted and specific to this browser and site. Avoid shared devices. Without autosave, export before leaving.
 
-**Scope diff** lists compared versions in a timeline against the original request. Editing an unreviewed revision hides previous results. Risk flags highlight changes to effort, timing and missing commitments. Use these prompts to guide a manual estimate. **Sign-off → Handover PDF** includes issue notes. Choose Save as PDF in the browser print dialog.
+**Scope diff** lists compared versions in a timeline against the original request. Editing an unreviewed revision hides previous results. Risk flags highlight changes to effort, timing and missing commitments. Use these prompts to guide a manual estimate. **Sign-off → Export handover → Handover PDF** includes issue notes. Choose Save as PDF in the browser print dialog.
 
 ## Local setup
 

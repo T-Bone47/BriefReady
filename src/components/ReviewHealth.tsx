@@ -10,11 +10,13 @@ export function ReviewHealth({
   navigate,
   check,
   approve,
+  guidance,
 }: {
   result: AnalysisResult;
   comparison: ScopeComparisonResult | null;
   check: (id: string) => void;
   approve: () => void;
+  guidance: string;
   navigate: (tab: Destination) => void;
 }) {
   const { review, coverage, delivery, scope, checks } = projectHealth(result);
@@ -50,8 +52,9 @@ export function ReviewHealth({
       <summary>
         <ShieldCheck size={17} /> Project health
         <span>{review.blocked ? 'Draft · ' + review.issues.length + ' to review' : delivery}</span>
-        <small>Scope impact &amp; checks</small>
+
       </summary>
+      <p className="compact-guidance">{guidance}</p>
       <div className="health-actions">
         {actions.map((card) => (
           <button key={card.title} onClick={() => jump(card.tab)}>
