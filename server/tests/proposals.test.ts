@@ -185,3 +185,40 @@ test('A competing deadline never confirms a proposal while the source is dispute
   assert.ok(impact(pending, rec, p).conflict);
   assert.equal(state(answer(r, rec.replyText)).status, 'Proposed');
 });
+
+test('Content proposals remain open while the brief still needs an owner for written copy', () => {
+  const initial = base();
+  const gap = initial.requirements.find(
+    (r) => r.category === 'Content & Assets' && r.status === 'missing',
+  )!;
+  const proposal = saveNote(
+    initial,
+    gap.id,
+    { text: 'Client to supply images and copy' },
+    gap.category,
+    at,
+  );
+  const partial = answer(proposal, 'We will provide images.');
+  assert.equal(
+    readiness(partial).rows.find((row) => row.name === 'Content owner')?.state,
+    'Partial',
+  );
+  assert.equal(state(partial).status, 'Proposed');
+  const complete = answer(partial, 'We will write the copy.');
+  assert.equal(state(complete).status, 'Revised');
+  assert.equal(state(complete).response?.p.proposedQuote, 'We will write the copy');
+  const undone = resetAnswer(complete, state(complete).response!.p.id);
+  assert.equal(state(undone).status, 'Proposed');
+  assert.deepEqual(undone.reviewerNotes, proposal.reviewerNotes);
+});
+
+test('Deferred features do not confirm a proposal and a performance request cannot accept a deadline', () => {
+  const login = propose('Add login');
+  const deferred = answer(login, 'Login can wait until a later version.');
+  assert.equal(state(deferred).status, 'Proposed');
+  assert.equal(state(deferred).response?.p.proposedStatus, 'unclear');
+  const proposedDate = datePlan();
+  const fast = matchClientReply(proposedDate, 'We need fast page loading.');
+  assert.ok(!fast.proposals.some((p) => p.category === 'Timeline'));
+  assert.equal(state(applyReplyEvidence(proposedDate, [fast])).response, undefined);
+});

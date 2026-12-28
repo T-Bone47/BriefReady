@@ -54,34 +54,81 @@ const vague = new RegExp(
   'gi',
 );
 
+function isPerformanceFast(text: string, index: number, length: number): boolean {
+  const clauseBefore =
+    text
+      .slice(0, index)
+      .split(/[.!?;\n,]|\b(?:but|however|and)\b/i)
+      .pop() ?? '';
+  const clauseAfter =
+    text
+      .slice(index + length)
+      .split(/[.!?;\n,]|\b(?:but|however|and)\b/i)[0] ?? '';
+  if (
+    /^[-\s]+(?:[a-z]+\s+){0,2}(?:delivery|turnaround|launch|release|shipping|handoff|handover|completion)\b/i.test(
+      clauseAfter,
+    )
+  ) {
+    return false;
+  }
+  return (
+    /^[-\s]+(?:[a-z]+\s+){0,2}(?:load(?:ing|s|ed| times?)?|performance|speed|render(?:ing)?|response(?: times?)?|queries?|filtering|indexing|caching|animations?|transitions?|uploads?|downloads?)\b/i.test(
+      clauseAfter,
+    ) ||
+    /\b(?:load(?:s|ing)?|render(?:s|ing)?|respond(?:s|ing)?|run(?:s|ning)?|filter(?:s|ing)?|search(?:es|ing)?|performance|speed|images?|pages?)\s+(?:(?:is|are|should|must|needs?|to)\s+(?:be\s+)?)?$/i.test(
+      clauseBefore,
+    )
+  );
+}
+
 export function extractLocal(text: string): Candidate[] {
   const items: Candidate[] = commercialTerms(text);
+  const pageSpans = new Map<Candidate, { start: number; end: number }>();
   for (const [category, pattern] of patterns) {
     for (const match of text.matchAll(pattern)) {
       const sourceQuote = match[0];
+      const start = match.index!;
+      const end = start + sourceQuote.length;
       // A domain suffix such as linear.app is not a requested deliverable.
       if (['Deliverable', 'Features & Logic'].includes(category) &&
-          (text[match.index! - 1] === '.' || /^\.[a-z]{2,}\b/i.test(text.slice(match.index! + sourceQuote.length)))) continue;
+          (text[start - 1] === '.' || /^\.[a-z]{2,}\b/i.test(text.slice(end)))) continue;
       if (category === 'Deliverable' && sourceQuote.toLowerCase() === 'dashboard' &&
-          /(?:account|admin) $/i.test(text.slice(0, match.index))) continue;
+          /(?:account|admin) $/i.test(text.slice(0, start))) continue;
+      if (category === 'Pages & Scope') {
+        const overlappingIdx = items.findIndex((i) => {
+          if (i.category !== 'Pages & Scope') return false;
+          const sp = pageSpans.get(i);
+          return sp ? start < sp.end && end > sp.start : false;
+        });
+        if (overlappingIdx !== -1) {
+          const existing = items[overlappingIdx];
+          const ex = pageSpans.get(existing)!;
+          if (end - start <= ex.end - ex.start) continue;
+          const updated: Candidate = { ...existing, sourceQuote };
+          items[overlappingIdx] = updated;
+          pageSpans.delete(existing);
+          pageSpans.set(updated, { start, end });
+          continue;
+        }
+      }
       if (
         items.some(
           (i) =>
             i.sourceQuote.toLowerCase() === sourceQuote.toLowerCase() ||
             (category === 'Features & Logic' && i.category === category &&
               i.sourceQuote.toLowerCase().startsWith(sourceQuote.toLowerCase() + ' ') &&
-              text.indexOf(i.sourceQuote) === match.index) ||
+              text.indexOf(i.sourceQuote) === start) ||
             (category === 'Timeline' && i.category === category && i.sourceQuote.endsWith(sourceQuote)),
         )
       )
         continue;
       const clause = text
-        .slice(0, match.index)
+        .slice(0, start)
         .split(/[.!?;\n]|\b(?:but|however)\b/i)
         .pop()!;
       const before = /\b(if|maybe|might|optional|possibly)\b/i.test(clause) ? clause :
         clause.split(/(?:,\s*|\band\s+)(?=(?:add|include|enable|keep|use|allow|build|support)\b)/i).pop()!;
-      const after = text.slice(match.index! + sourceQuote.length).split(/[.!;\n]/)[0];
+      const after = text.slice(end).split(/[.!;\n]/)[0];
       const excluded =
         /\b(no|not|without|exclude|avoid|skip|don't|don’t|never|remove|drop|scrap|cancel|forget|except|maybe|might|optional|possibly|instead of|if)\b/i.test(
           before,
@@ -90,24 +137,33 @@ export function extractLocal(text: string): Candidate[] {
         (category === 'Timeline' &&
           /\b(provide|send|supply|assets|photos|copy)\b/i.test(before) &&
           !/\b(launch|deliver|go live)\b/i.test(before));
-      items.push({
+      const candidate: Candidate = {
         category,
         sourceQuote,
         status: excluded ? 'unclear' : 'confirmed',
         reason: excluded
           ? 'Check whether this is excluded, tentative or tied to another milestone.'
           : 'The client named this directly.',
-      });
+      };
+      items.push(candidate);
+      if (category === 'Pages & Scope') pageSpans.set(candidate, { start, end });
     }
   }
   for (const match of text.matchAll(vague)) {
     const term = match[0].toLowerCase();
     if (items.some((i) => i.sourceQuote.toLowerCase() === term)) continue;
+    const isPerfFast = term === 'fast' && isPerformanceFast(text, match.index!, match[0].length);
     items.push({
-      category: /^(quickly|super quickly|asap|soon|fast)$/.test(term) ? 'Timeline' : 'Visual Direction',
+      category: isPerfFast
+        ? 'Technical Constraint'
+        : /^(quickly|super quickly|asap|soon|fast)$/.test(term)
+          ? 'Timeline'
+          : 'Visual Direction',
       sourceQuote: match[0],
       status: 'unclear',
-      reason: VAGUE_TERMS_LEXICON[term],
+      reason: isPerfFast
+        ? 'Performance wording is unmeasurable — define concrete target metrics (e.g., load time or Core Web Vitals).'
+        : VAGUE_TERMS_LEXICON[term],
     });
   }
   const deferred = text.match(

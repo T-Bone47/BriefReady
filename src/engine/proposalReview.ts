@@ -308,6 +308,22 @@ export function planState(result: AnalysisResult, plan: Plan) {
         (c) => !c.selected && c.options.some((o) => o.id === item.id),
       );
       if (!live || disputed || delta.outcome === 'Review') return { status: waiting, response };
+      // An accepted image quote can leave the original content-owner finding open.
+      const finding = result.requirements.find((r) => r.id === plan.id);
+      if (finding?.category === 'Content & Assets' && isOpen(finding)) {
+        return {
+          status: waiting,
+          response: {
+            ...response,
+            delta: {
+              ...delta,
+              outcome: 'Review' as const,
+              summary: 'Partial content reply',
+              action: finding.text,
+            },
+          },
+        };
+      }
       return { status: delta.outcome, response };
     }
   }

@@ -101,6 +101,28 @@ test('Improvement 1: matches exact quotes from client reply and updates brief + 
   assert.ok(exported.packet.includes('Build a modern website quickly.'));
 });
 
+test('a feature deferred to a later version is not treated as confirmed', () => {
+  const original = audit('Build a modern website quickly.');
+
+  const cases = [
+    'Login can wait until a later version.',
+    'Login will be added in a future release.',
+    'Login is not required for the first version.',
+    'Login should be postponed until phase 2.',
+  ];
+
+  for (const replyText of cases) {
+    const result = matchClientReply(original, replyText, 'deferred-login');
+    const proposal = result.proposals.find((p) =>
+      /login/i.test(p.proposedQuote),
+    );
+
+    assert.ok(proposal, `Should identify login in: ${replyText}`);
+    assert.equal(proposal.proposedStatus, 'unclear', replyText);
+    assert.match(proposal.reason, /deferred|later version|future release|first version|phase 2/i);
+  }
+});
+
 // =========================================================
 // Improvement 2 — Scope comparison
 // =========================================================
@@ -868,4 +890,588 @@ test('Only accepted date evidence closes a proposal, and undo restores it',()=>{
       assert.equal(undone.briefFields[5].isUnresolved,true);
     }
   }
+});
+
+// =========================================================
+// Round 3 Remaining Bug Fix Regression Tests (Bugs 1–7)
+// =========================================================
+
+test('Bug 1: punctuation-only changes in scope comparison do not create false positives', () => {
+  const modelExcludedWithPeriod = parseExtraction(
+    'Build a website. No online payments.',
+    JSON.stringify({
+      requirements: [
+        { category: 'Deliverable', status: 'confirmed', sourceQuote: 'website', reason: 'Deliverable' },
+        { category: 'Features & Logic', status: 'excluded', sourceQuote: 'No online payments.', reason: 'Excluded' },
+      ],
+    }),
+  );
+  const diff = compareScopes(modelExcludedWithPeriod, 'Build a website. No online payments');
+  const featureRow = diff.items.find((i) => i.category === 'Features & Logic');
+  assert.ok(featureRow);
+  assert.equal(featureRow.kind, 'unchanged');
+  assert.equal(diff.addedCount, 0);
+  assert.equal(diff.removedCount, 0);
+  assert.equal(diff.changedCount, 0);
+
+  const datePunct = compareScopes(
+    audit('Build a website. Launch by June 15, 2027.'),
+    'Build a website. Launch by June 15 2027',
+  );
+  assert.equal(datePunct.deadlineChanged, false);
+  assert.equal(datePunct.items.find((i) => i.category === 'Timeline')?.kind, 'unchanged');
+
+  const currencyDiff = compareScopes(
+    audit('Build a website. Budget $1,200.50.'),
+    'Build a website. Budget €1,200.50.',
+  );
+  assert.equal(currencyDiff.items.find((i) => i.category === 'Budget')?.kind, 'changed');
+
+  const amountDiff = compareScopes(
+    audit('Build a website. Budget ₹50,000.'),
+    'Build a website. Budget ₹50,001.',
+  );
+  assert.equal(amountDiff.items.find((i) => i.category === 'Budget')?.kind, 'changed');
+});
+
+test('Bug 2: similar deliverable wording avoids bogus add/remove while preserving genuine changes', () => {
+  const modelBakery = parseExtraction(
+    'Build a bakery website.',
+    JSON.stringify({
+      requirements: [
+        { category: 'Deliverable', status: 'confirmed', sourceQuote: 'bakery website', reason: 'Deliverable' },
+      ],
+    }),
+  );
+
+  // Granularity mismatch when revised text still says "bakery website"
+  const sameWording = compareScopes(modelBakery, 'Build a bakery website with a contact form.');
+  const sameDeliv = sameWording.items.find((i) => i.category === 'Deliverable');
+  assert.equal(sameDeliv?.kind, 'unchanged');
+  assert.equal(sameWording.removedCount, 0);
+  assert.equal(sameWording.items.filter((i) => i.category === 'Deliverable').length, 1);
+
+  // Narrowed wording when "bakery" is actually omitted: single changed row, no fake add+remove or extra-work risk
+  const narrowed = compareScopes(modelBakery, 'Build a website.');
+  const narrowedDeliv = narrowed.items.filter((i) => i.category === 'Deliverable');
+  assert.equal(narrowedDeliv.length, 1);
+  assert.equal(narrowedDeliv[0].kind, 'changed');
+  assert.equal(narrowed.addedCount, 0);
+  assert.equal(narrowed.removedCount, 0);
+  assert.ok(!scopeRisks(narrowed).some((r) => r.includes('Recheck effort')));
+
+  // Genuine domain swap sharing the word "website" must NOT be suppressed
+  const clinicModel = parseExtraction(
+    'Build a dental clinic website.',
+    JSON.stringify({
+      requirements: [
+        { category: 'Deliverable', status: 'confirmed', sourceQuote: 'dental clinic website', reason: 'Deliverable' },
+      ],
+    }),
+  );
+  const swapped = compareScopes(modelBakery, 'Build a dental clinic website.', clinicModel);
+  const swappedDeliv = swapped.items.find((i) => i.category === 'Deliverable');
+  assert.equal(swappedDeliv?.kind, 'changed');
+  assert.ok(scopeRisks(swapped).some((r) => r.includes('dental clinic website')));
+
+  // Distinct features sharing the word "form" must stay separate removed + added
+  const formDiff = compareScopes(
+    audit('Build a website with a contact form.'),
+    'Build a website with a booking form.',
+  );
+  assert.equal(formDiff.removedCount, 1);
+  assert.equal(formDiff.addedCount, 1);
+});
+
+test('Bug 3: exclusion-to-inclusion conflict is flagged as changed with both excerpts and requires review', () => {
+  const original = audit('Build a website. No online payments.');
+  const diff = compareScopes(original, 'Build a website. Include online payments with Stripe checkout.');
+  const conflict = diff.items.find(
+    (i) => i.category === 'Features & Logic' && i.kind === 'changed',
+  );
+  assert.ok(conflict, 'Should emit a changed conflict row for online payments');
+  assert.equal(conflict.beforeQuotes[0].status, 'excluded');
+  assert.match(conflict.beforeQuotes[0].quote, /No online payments/i);
+  assert.equal(conflict.afterQuotes[0].status, 'confirmed');
+  assert.match(conflict.afterQuotes[0].quote, /online payments/i);
+  assert.ok(conflict.beforeExcerpt?.includes('No online payments'));
+  assert.ok(conflict.afterExcerpt?.includes('online payments with Stripe checkout'));
+  assert.match(conflict.summary, /conflict|previously excluded/i);
+  assert.equal(diff.removedCount, 0);
+  assert.ok(diff.items.some((i) => i.kind === 'added' && i.afterQuotes[0]?.quote === 'Stripe'));
+  assert.ok(diff.items.some((i) => i.kind === 'added' && i.afterQuotes[0]?.quote === 'checkout'));
+  assert.ok(scopeRisks(diff).some((r) => /previously excluded/i.test(r)));
+  assert.throws(() => applyRevision(original, diff));
+
+  // Synonym reversal ("No payments" -> "Include online payments")
+  const synDiff = compareScopes(audit('No payments.'), 'Include online payments.');
+  assert.equal(synDiff.items.find((i) => i.category === 'Features & Logic')?.kind, 'changed');
+});
+
+test('Bug 4: avoids duplicate Pages proposals across local, reply, and hybrid extraction while preserving distinct pages', () => {
+  const localOverlap = audit('Pages: Home, About, and Contact pages.');
+  assert.equal(
+    localOverlap.requirements.filter((r) => r.category === 'Pages & Scope' && r.status !== 'missing').length,
+    1,
+  );
+
+  const replyInclude = matchClientReply(audit('Build a website.'), 'Include Home, About, and Contact pages.');
+  const includePages = replyInclude.proposals.filter((p) => p.category === 'Pages & Scope');
+  assert.equal(includePages.length, 1);
+  assert.equal(includePages[0].proposedQuote, 'Home, About, and Contact pages');
+  assert.equal(
+    replyInclude.replyText.slice(includePages[0].span.start, includePages[0].span.end),
+    includePages[0].proposedQuote,
+  );
+
+  const hybridDupes = parseExtraction(
+    'Build a website. Pages: Home, About, and Contact.',
+    JSON.stringify({
+      requirements: [
+        { category: 'Deliverable', status: 'confirmed', sourceQuote: 'website', reason: 'd' },
+        { category: 'Pages & Scope', status: 'confirmed', sourceQuote: 'Home, About, and Contact', reason: 'p1' },
+        { category: 'Pages & Scope', status: 'confirmed', sourceQuote: 'Pages: Home, About, and Contact', reason: 'p2' },
+        { category: 'Pages & Scope', status: 'confirmed', sourceQuote: 'Home', reason: 'p3' },
+      ],
+    }),
+  );
+  const hybridPages = hybridDupes.requirements.filter((r) => r.category === 'Pages & Scope');
+  assert.equal(hybridPages.length, 1);
+  assert.equal(hybridPages[0].sourceQuote, 'Pages: Home, About, and Contact');
+  assert.equal(hybridPages[0].guardVerified, true);
+
+  const replyHybrid = matchClientReply(
+    audit('Build a website.'),
+    'Pages: Home, About, and Contact.',
+    'r4',
+    [
+      { category: 'Pages & Scope', status: 'confirmed', sourceQuote: 'Home, About, and Contact', reason: 'm1' },
+      { category: 'Pages & Scope', status: 'confirmed', sourceQuote: 'Home', reason: 'm2' },
+      { category: 'Pages & Scope', status: 'confirmed', sourceQuote: 'About', reason: 'm3' },
+      { category: 'Pages & Scope', status: 'confirmed', sourceQuote: 'Contact', reason: 'm4' },
+    ],
+  );
+  const rPages = replyHybrid.proposals.filter((p) => p.category === 'Pages & Scope');
+  assert.equal(rPages.length, 1);
+  assert.equal(rPages[0].proposedQuote, 'Pages: Home, About, and Contact');
+
+  // Preserve genuinely distinct page requirements
+  const distinct = matchClientReply(
+    audit('Build a website.'),
+    'Pages: Home, About. Also add Blog and Pricing pages.',
+  );
+  assert.equal(distinct.proposals.filter((p) => p.category === 'Pages & Scope').length, 2);
+
+  // Do not treat capitalized payment providers after "Include" as Pages
+  const providerReply = matchClientReply(audit('Build a website.'), 'Include Stripe and Razorpay.');
+  assert.equal(providerReply.proposals.filter((p) => p.category === 'Pages & Scope').length, 0);
+});
+
+test('Bug 5: partial content-owner reply stays Partial and highlights unanswered written copy until answered', () => {
+  const base = audit('Build a website.');
+  const partialReply = matchClientReply(base, 'We will provide images.', 'img-only');
+  partialReply.proposals.forEach((p) => (p.decision = 'accepted'));
+  const partialState = applyReplyEvidence(base, [partialReply]);
+
+  assert.equal(partialState.briefFields[4].isUnresolved, true);
+  assert.equal(partialState.briefFields[4].value, 'We will provide images');
+  assert.equal(readiness(partialState).rows[2].state, 'Partial');
+  assert.ok(
+    partialState.requirements.some(
+      (r) => r.category === 'Content & Assets' && r.status === 'missing' && /written copy/i.test(r.text),
+    ),
+  );
+  const q = partialState.questions.find((item) => item.linkedGap === 'Content owner');
+  assert.ok(q && /written copy/i.test(q.question) && /We will provide images/.test(q.question));
+
+  // Follow-up supplying copy completes the decision
+  const copyReply = matchClientReply(partialState, 'We will write the copy.', 'copy-reply');
+  copyReply.proposals.forEach((p) => (p.decision = 'accepted'));
+  const complete = applyReplyEvidence(partialState, [copyReply, partialReply]);
+  assert.equal(complete.briefFields[4].isUnresolved, false);
+  assert.equal(readiness(complete).rows[2].state, 'Confirmed');
+  assert.ok(!complete.questions.some((item) => item.linkedGap === 'Content owner'));
+
+  // Undo restores original unanswered prompt cleanly
+  const undone = applyReplyEvidence(complete, []);
+  assert.equal(undone.briefFields[4].isUnresolved, true);
+  assert.ok(
+    undone.questions.some(
+      (item) => item.linkedGap === 'Content owner' && /final copy and images/i.test(item.question),
+    ),
+  );
+});
+
+test('Bug 6: compound exclusions cover mobile app and admin dashboard without excluding unrelated features', () => {
+  for (const text of [
+    'Do not include a mobile app or admin dashboard.',
+    'Build a website with a contact form. Do not include a mobile app or admin dashboard.',
+    'Build a website with a contact form. Mobile app or admin dashboard are excluded.',
+  ]) {
+    const res = audit(text);
+    const excl = res.requirements.filter((r) => r.status === 'excluded');
+    assert.equal(excl.length, 1, text);
+    assert.match(excl[0].sourceQuote ?? '', /mobile app/i, text);
+    assert.match(excl[0].sourceQuote ?? '', /admin dashboard/i, text);
+    assert.ok(
+      !res.requirements.some(
+        (r) =>
+          (r.status === 'confirmed' || r.status === 'unclear') &&
+          /mobile app|admin dashboard|^mobile$/i.test(r.sourceQuote ?? ''),
+      ),
+      text,
+    );
+    if (text.includes('contact form')) {
+      assert.ok(
+        res.requirements.some((r) => r.status === 'confirmed' && r.sourceQuote === 'contact form'),
+        text,
+      );
+    }
+  }
+
+  // Three-item compound exclusion
+  const three = audit('Build a website. Do not include a mobile app, chatbot, or admin dashboard.');
+  assert.equal(three.requirements.filter((r) => r.status === 'excluded').length, 1);
+  assert.ok(
+    !three.requirements.some(
+      (r) => (r.status === 'confirmed' || r.status === 'unclear') && /mobile|chatbot|admin dashboard/i.test(r.sourceQuote ?? ''),
+    ),
+  );
+
+  // Conflict when a reply excludes a previously confirmed mobile app deliverable
+  const withMobileApp = audit('Build a mobile app.');
+  const reply = matchClientReply(withMobileApp, 'Do not include a mobile app or admin dashboard.', 'drop-app');
+  reply.proposals.forEach((p) => (p.decision = 'accepted'));
+  const conflicted = applyReplyEvidence(withMobileApp, [reply]);
+  assert.ok(conflicted.conflicts?.length === 1);
+});
+
+test('Bug 7: fast in performance context is classified as Technical Constraint, not Deadline', () => {
+  for (const text of [
+    'Build a website with fast image loading.',
+    'Build a website with fast page loading.',
+    'Build a fast-loading website.',
+    'Build a website with fast performance.',
+    'Build a website. Images should load fast.',
+  ]) {
+    const res = audit(text);
+    const fast = res.requirements.find((r) => r.sourceQuote?.toLowerCase() === 'fast');
+    assert.ok(fast, text);
+    assert.equal(fast.category, 'Technical Constraint', text);
+    assert.equal(fast.status, 'unclear', text);
+    assert.ok(!res.requirements.some((r) => r.category === 'Timeline' && r.sourceQuote?.toLowerCase() === 'fast'), text);
+  }
+
+  // Actual deadline phrases remain Timeline
+  for (const text of [
+    'Need a website with fast delivery.',
+    'Need a website with fast turnaround.',
+    'Build a website fast.',
+    'Build a website quickly.',
+    'Build a website asap.',
+    'Build a website soon.',
+  ]) {
+    const res = audit(text);
+    assert.ok(res.requirements.some((r) => r.category === 'Timeline' && r.status === 'unclear'), text);
+  }
+
+  // Mixed performance + real date
+  const mixed = audit('Build a website with fast image loading. Launch by 20 June 2027.');
+  assert.equal(
+    mixed.requirements.find((r) => r.sourceQuote?.toLowerCase() === 'fast')?.category,
+    'Technical Constraint',
+  );
+  assert.equal(mixed.briefFields[5].value, 'by 20 June 2027');
+  assert.equal(mixed.briefFields[5].isUnresolved, false);
+});
+
+test('Cross-category scope comparison pairs Deliverable requirements with Features & Logic exclusions and applies cleanly', () => {
+  // Case A: Deliverable -> Exclusion
+  const origA = audit('Build a mobile app for my business.');
+  const revA = 'Do not include a mobile app.';
+  const diffA = compareScopes(origA, revA);
+  const pairA = diffA.items.find(
+    (i) => i.category === 'Deliverable' && i.beforeQuotes[0]?.quote === 'mobile app',
+  );
+  assert.ok(pairA, 'Case A: should pair Deliverable mobile app with exclusion');
+  assert.equal(pairA.kind, 'removed');
+  assert.equal(pairA.afterQuotes[0]?.quote, 'Do not include a mobile app');
+  assert.equal(pairA.afterQuotes[0]?.status, 'excluded');
+  assert.ok(pairA.beforeExcerpt?.includes('Build a mobile app for my business.'));
+  assert.ok(pairA.afterExcerpt?.includes('Do not include a mobile app.'));
+  assert.ok(
+    !diffA.items.some((i) => i.kind === 'removed' && i.beforeQuotes.length === 0 && /mobile app/i.test(i.afterQuotes[0]?.quote ?? '')),
+    'Case A: should not emit an orphan exclusion card',
+  );
+
+  // applyRevision() for Case A retires Deliverable and stores exclusion under Features & Logic
+  const revDiffA = compareRevision(origA, revA, 'approved');
+  revDiffA.items.forEach((i) => {
+    if (i.kind !== 'unchanged') i.decision = 'approved';
+  });
+  const appliedA = applyRevision(origA, revDiffA);
+  assert.equal(appliedA.conflicts?.length ?? 0, 0);
+  assert.ok(appliedA.retired?.some((r) => r.category === 'Deliverable' && r.sourceQuote === 'mobile app'));
+  assert.ok(
+    appliedA.requirements.some(
+      (r) =>
+        r.category === 'Features & Logic' &&
+        r.status === 'excluded' &&
+        r.sourceQuote === 'Do not include a mobile app',
+    ),
+  );
+  assert.ok(!appliedA.requirements.some((r) => r.category === 'Deliverable' && r.status === 'excluded'));
+  assert.equal(readiness(appliedA).percent, readiness(origA).percent);
+  // Undo restores original Deliverable and removes exclusion
+  const undoneA = applyReplyEvidence(appliedA, []);
+  assert.equal(undoneA.briefFields[0].value, 'mobile app');
+  assert.ok(!undoneA.requirements.some((r) => r.status === 'excluded'));
+
+  // Case B: Exclusion -> Deliverable (reverse direction)
+  const origB = audit('Do not include a mobile app.');
+  const revB = 'Build a mobile app for my business.';
+  const diffB = compareScopes(origB, revB);
+  const pairB = diffB.items.find(
+    (i) => i.category === 'Deliverable' && i.kind === 'changed',
+  );
+  assert.ok(pairB, 'Case B: should pair excluded mobile app with newly included Deliverable');
+  assert.equal(pairB.beforeQuotes[0]?.quote, 'Do not include a mobile app');
+  assert.equal(pairB.beforeQuotes[0]?.status, 'excluded');
+  assert.equal(pairB.afterQuotes[0]?.quote, 'mobile app');
+  assert.equal(pairB.afterQuotes[0]?.status, 'confirmed');
+  assert.ok(pairB.beforeExcerpt?.includes('Do not include a mobile app.'));
+  assert.ok(pairB.afterExcerpt?.includes('Build a mobile app for my business.'));
+  assert.ok(
+    !diffB.items.some((i) => i.kind === 'removed' && /Do not include a mobile app/i.test(i.beforeQuotes[0]?.quote ?? '')),
+    'Case B: should not emit an orphan removed exclusion card',
+  );
+  assert.ok(scopeRisks(diffB).some((r) => /previously excluded/i.test(r)));
+
+  // applyRevision() for Case B retires the exclusion and adds confirmed Deliverable
+  const revDiffB = compareRevision(origB, revB, 'approved');
+  revDiffB.items.forEach((i) => {
+    if (i.kind !== 'unchanged') i.decision = 'approved';
+  });
+  const appliedB = applyRevision(origB, revDiffB);
+  assert.equal(appliedB.conflicts?.length ?? 0, 0);
+  assert.ok(
+    appliedB.retired?.some(
+      (r) =>
+        r.category === 'Features & Logic' &&
+        r.status === 'excluded' &&
+        r.sourceQuote === 'Do not include a mobile app',
+    ),
+  );
+  assert.equal(appliedB.briefFields[0].value, 'mobile app');
+  // Undo restores the exclusion
+  const undoneB = applyReplyEvidence(appliedB, []);
+  assert.ok(
+    undoneB.requirements.some(
+      (r) =>
+        r.category === 'Features & Logic' &&
+        r.status === 'excluded' &&
+        r.sourceQuote === 'Do not include a mobile app',
+    ),
+  );
+
+  // Case C: Compound exclusion pairing both Deliverable (mobile app) and Features & Logic (admin dashboard)
+  const origC = audit('Build a mobile app with an admin dashboard.');
+  const revC = 'Do not include a mobile app or admin dashboard.';
+  const diffC = compareScopes(origC, revC);
+  const mobilePairC = diffC.items.find(
+    (i) => i.category === 'Deliverable' && i.beforeQuotes[0]?.quote === 'mobile app',
+  );
+  const adminPairC = diffC.items.find(
+    (i) => i.category === 'Features & Logic' && i.beforeQuotes[0]?.quote === 'admin dashboard',
+  );
+  assert.ok(mobilePairC && adminPairC, 'Case C: both mobile app and admin dashboard should pair with compound exclusion');
+  assert.equal(mobilePairC.afterQuotes[0]?.quote, 'Do not include a mobile app or admin dashboard');
+  assert.equal(adminPairC.afterQuotes[0]?.quote, 'Do not include a mobile app or admin dashboard');
+  assert.ok(mobilePairC.beforeExcerpt && mobilePairC.afterExcerpt);
+  assert.ok(adminPairC.beforeExcerpt && adminPairC.afterExcerpt);
+  assert.ok(
+    !diffC.items.some((i) => i.kind === 'removed' && i.beforeQuotes.length === 0),
+    'Case C: should not emit an orphan exclusion card',
+  );
+
+  // applyRevision() for Case C retires both requirements and stores one Features & Logic exclusion proposal
+  const revDiffC = compareRevision(origC, revC, 'approved');
+  revDiffC.items.forEach((i) => {
+    if (i.kind !== 'unchanged') i.decision = 'approved';
+  });
+  const appliedC = applyRevision(origC, revDiffC);
+  assert.equal(appliedC.conflicts?.length ?? 0, 0);
+  assert.ok(appliedC.retired?.some((r) => r.category === 'Deliverable' && r.sourceQuote === 'mobile app'));
+  assert.ok(appliedC.retired?.some((r) => r.category === 'Features & Logic' && r.sourceQuote === 'admin dashboard'));
+  assert.equal(
+    appliedC.requirements.filter(
+      (r) =>
+        r.category === 'Features & Logic' &&
+        r.status === 'excluded' &&
+        r.sourceQuote === 'Do not include a mobile app or admin dashboard',
+    ).length,
+    1,
+    'Case C: should store exactly one exclusion requirement under Features & Logic',
+  );
+
+  // Case D: Unrelated website and contact form remain unchanged while mobile app pairs with exclusion
+  const origD = audit('Build a website with a mobile app and contact form.');
+  const revD = 'Build a website with a contact form. Do not include a mobile app.';
+  const diffD = compareScopes(origD, revD);
+  const mobilePairD = diffD.items.find(
+    (i) => i.category === 'Deliverable' && i.beforeQuotes[0]?.quote === 'mobile app',
+  );
+  assert.ok(mobilePairD);
+  assert.equal(mobilePairD.kind, 'removed');
+  assert.equal(mobilePairD.afterQuotes[0]?.quote, 'Do not include a mobile app');
+  assert.ok(mobilePairD.beforeExcerpt && mobilePairD.afterExcerpt);
+  assert.ok(
+    diffD.items.some(
+      (i) => i.category === 'Deliverable' && i.kind === 'unchanged' && i.beforeQuotes[0]?.quote === 'website',
+    ),
+  );
+  assert.ok(
+    diffD.items.some(
+      (i) => i.category === 'Features & Logic' && i.kind === 'unchanged' && i.beforeQuotes[0]?.quote === 'contact form',
+    ),
+  );
+  assert.ok(
+    !diffD.items.some((i) => i.kind === 'removed' && i.beforeQuotes.length === 0),
+    'Case D: should not emit an orphan exclusion card',
+  );
+
+  const revDiffD = compareRevision(origD, revD, 'approved');
+  revDiffD.items.forEach((i) => {
+    if (i.kind !== 'unchanged') i.decision = 'approved';
+  });
+  const appliedD = applyRevision(origD, revDiffD);
+  assert.equal(appliedD.conflicts?.length ?? 0, 0);
+  assert.equal(appliedD.briefFields[0].value, 'website');
+  assert.equal(appliedD.briefFields[2].value, 'contact form');
+  assert.equal(readiness(appliedD).percent, 20);
+  assert.ok(
+    appliedD.requirements.some(
+      (r) =>
+        r.category === 'Features & Logic' &&
+        r.status === 'excluded' &&
+        r.sourceQuote === 'Do not include a mobile app',
+    ),
+  );
+  // Undo restores mobile app alongside website and contact form
+  const undoneD = applyReplyEvidence(appliedD, []);
+  assert.match(undoneD.briefFields[0].value, /mobile app/);
+  assert.equal(undoneD.briefFields[2].value, 'contact form');
+  assert.ok(!undoneD.requirements.some((r) => r.status === 'excluded'));
+});
+
+test('Cross-category matching prevents exclusion reuse, generic-term collisions, and handles separated negation', () => {
+  // 1. One exclusion must not be paired with multiple original deliverables in Direction 1
+  const multiDeliv = audit('Build a mobile app and a web app.');
+  const multiDiff = compareScopes(multiDeliv, 'Do not include a mobile app or web app.');
+  const pairedToCompound = multiDiff.items.filter(
+    (i) =>
+      i.category === 'Deliverable' &&
+      i.afterQuotes.some((q) => q.quote === 'Do not include a mobile app or web app'),
+  );
+  assert.equal(pairedToCompound.length, 1, 'One exclusion must only pair with one Deliverable in Direction 1');
+  const unpairedDeliv = multiDiff.items.find(
+    (i) => i.category === 'Deliverable' && i.afterQuotes.length === 0,
+  );
+  assert.ok(unpairedDeliv, 'The second Deliverable should remain an unpaired removal');
+
+  // Exact Deliverable phrase takes priority over a broader model-extracted phrase sharing a term
+  const exactVsBroad = parseExtraction(
+    'Build a custom mobile app and a mobile app.',
+    JSON.stringify({
+      requirements: [
+        { category: 'Deliverable', status: 'confirmed', sourceQuote: 'custom mobile app', reason: 'd1' },
+        { category: 'Deliverable', status: 'confirmed', sourceQuote: 'mobile app', reason: 'd2' },
+      ],
+    }),
+  );
+  const exactVsBroadDiff = compareScopes(exactVsBroad, 'Do not include a mobile app.');
+  const pairedExact = exactVsBroadDiff.items.filter((i) =>
+    i.afterQuotes.some((q) => q.quote === 'Do not include a mobile app'),
+  );
+  assert.equal(pairedExact.length, 1);
+  assert.equal(pairedExact[0].beforeQuotes[0]?.quote, 'mobile app');
+
+  // 2. Excluding an admin dashboard must not accidentally remove a mobile app
+  const origApp = audit('Build a mobile app.');
+  const adminExclDiff = compareScopes(origApp, 'Do not include an admin dashboard.');
+  const mobileRow = adminExclDiff.items.find(
+    (i) => i.category === 'Deliverable' && i.beforeQuotes[0]?.quote === 'mobile app',
+  );
+  assert.ok(mobileRow);
+  assert.equal(mobileRow.afterQuotes.length, 0, 'mobile app must not pair with admin dashboard exclusion');
+  assert.ok(
+    adminExclDiff.items.some(
+      (i) =>
+        i.category === 'Features & Logic' &&
+        i.beforeQuotes.length === 0 &&
+        i.afterQuotes[0]?.quote === 'Do not include an admin dashboard',
+    ),
+    'Unmatched admin dashboard exclusion should stay separate',
+  );
+
+  // Generic single-word overlap ("redesign") must not pair unrelated Deliverables with exclusions
+  const origRedesign = parseExtraction(
+    'Build a mobile app redesign.',
+    JSON.stringify({
+      requirements: [
+        { category: 'Deliverable', status: 'confirmed', sourceQuote: 'mobile app redesign', reason: 'd' },
+      ],
+    }),
+  );
+  const revRedesign = parseExtraction(
+    'Do not include a website redesign.',
+    JSON.stringify({
+      requirements: [
+        { category: 'Features & Logic', status: 'excluded', sourceQuote: 'Do not include a website redesign', reason: 'e' },
+      ],
+    }),
+  );
+  const redesignDiff = compareScopes(origRedesign, 'Do not include a website redesign.', revRedesign);
+  const redesignDeliv = redesignDiff.items.find(
+    (i) => i.category === 'Deliverable' && i.beforeQuotes[0]?.quote === 'mobile app redesign',
+  );
+  assert.ok(redesignDeliv);
+  assert.equal(redesignDeliv.afterQuotes.length, 0, 'Shared generic word "redesign" must not pair unrelated requirements');
+
+  // 3. Separated negation wording
+  const suffixNegDiff = compareScopes(
+    audit('Build a mobile app for my business.'),
+    'A mobile app is not required.',
+  );
+  const suffixPair = suffixNegDiff.items.find(
+    (i) => i.category === 'Deliverable' && i.beforeQuotes[0]?.quote === 'mobile app',
+  );
+  assert.ok(suffixPair);
+  assert.equal(suffixPair.kind, 'removed');
+  assert.equal(suffixPair.afterQuotes[0]?.quote, 'A mobile app is not required');
+  assert.ok(suffixPair.beforeExcerpt?.includes('Build a mobile app for my business.'));
+  assert.ok(suffixPair.afterExcerpt?.includes('A mobile app is not required.'));
+
+  const separatedPrefixDiff = compareScopes(
+    audit('Build a mobile app for my business.'),
+    'Do not include an admin dashboard or a mobile app.',
+  );
+  const sepPrefixPair = separatedPrefixDiff.items.find(
+    (i) => i.category === 'Deliverable' && i.beforeQuotes[0]?.quote === 'mobile app',
+  );
+  assert.ok(sepPrefixPair);
+  assert.equal(sepPrefixPair.kind, 'removed');
+  assert.equal(sepPrefixPair.afterQuotes[0]?.quote, 'Do not include an admin dashboard or a mobile app');
+  assert.ok(sepPrefixPair.beforeExcerpt?.includes('Build a mobile app for my business.'));
+  assert.ok(sepPrefixPair.afterExcerpt?.includes('Do not include an admin dashboard or a mobile app.'));
+
+  // Separated modal negation ("We do not want to include a mobile app.") must not stay unchanged
+  const separatedUnclearDiff = compareScopes(
+    audit('Build a mobile app for my business.'),
+    'We do not want to include a mobile app.',
+  );
+  const separatedUnclearRow = separatedUnclearDiff.items.find((i) => i.category === 'Deliverable');
+  assert.ok(separatedUnclearRow);
+  assert.equal(separatedUnclearRow.kind, 'changed');
+  assert.equal(separatedUnclearRow.afterQuotes[0]?.status, 'unclear');
 });

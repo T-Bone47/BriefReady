@@ -1,11 +1,11 @@
 import { planChanges } from './changes.js';
 import { dependencies, features, rankQuestions } from './intelligence.js';
-import { mergeCandidates } from './hybrid.js';
+import { dedupePageItems, mergeCandidates, normalizePageQuote } from './hybrid.js';
 import { reconcile, uniqueReplies } from './decisions.js';
 import { syncAcceptanceChecks } from './acceptance.js';
 import { categories, decisions, isOpen, labels, type Candidate } from './audit.js';
 import { classifyExclusions } from './exclusions.js';
-import { reviewContext } from './contextReview.js';
+import { reviewContext, deferredFeatureConcern } from './contextReview.js';
 import { extractLocal } from './deterministicFallback.js';
 import { enforceQuoteGuard } from './quoteGuard.js';
 import type {
@@ -30,7 +30,12 @@ const extraReplyPatterns: [RequirementCategory, RegExp, string][] = [
   // Natural page lists without trailing "pages" keyword when answering a page question
   [
     'Pages & Scope',
-    /\b(?:pages?(?:\s+(?:are|will be|should be|needed))?:?\s*[^.!?\n]{3,140}|include\s+[A-Z][a-z]+(?:,\s*[A-Z][a-z]+)+(?:,?\s+and\s+[A-Z][a-z]+)?)/gi,
+    /\bpages?(?:\s+(?:are|will be|should be|needed))?:?\s*[^.!?\n]{3,140}/gi,
+    'Client listed specific pages in their reply.',
+  ],
+  [
+    'Pages & Scope',
+    /\b[Ii]nclude\s+[A-Z][a-z]+(?:,\s*[A-Z][a-z]+)*(?:,?\s+and\s+[A-Z][a-z]+)(?=\s*(?:pages?\b|[.!?,;\n]|$))|\b[Ii]nclude\s+[A-Z][a-z]+(?:,\s*[A-Z][a-z]+)+(?=\s*(?:pages?\b|[.!?,;\n]|$))/g,
     'Client listed specific pages in their reply.',
   ],
   // Standalone dates in concise replies (e.g. "15 June 2027" or "June 15, 2027")
@@ -105,13 +110,24 @@ export function extractReplyCandidates(replyText: string): Candidate[] {
     for (const match of replyText.matchAll(pattern)) {
       const sourceQuote = match[0].trim();
       if (!sourceQuote) continue;
+      if (
+        category === 'Pages & Scope' &&
+        /^include\s+/i.test(sourceQuote) &&
+        /\b(stripe|razorpay|paypal|whatsapp|react|next\.js|wordpress|shopify|vue|tailwind|typescript|node\.js|webflow|android|ios)\b/i.test(
+          sourceQuote,
+        )
+      ) {
+        continue;
+      }
       const key = category + '::' + sourceQuote.toLowerCase();
       if (existing.has(key)) continue;
+      const normPage = category === 'Pages & Scope' ? normalizePageQuote(sourceQuote) : '';
       const covered = [...base, ...extras].some(
         (c) =>
           c.category === category &&
           (c.sourceQuote.toLowerCase().includes(sourceQuote.toLowerCase()) ||
-            sourceQuote.toLowerCase().includes(c.sourceQuote.toLowerCase())),
+            sourceQuote.toLowerCase().includes(c.sourceQuote.toLowerCase()) ||
+            (category === 'Pages & Scope' && normPage.length > 0 && normalizePageQuote(c.sourceQuote) === normPage)),
       );
       if (covered) continue;
       existing.add(key);
@@ -124,7 +140,7 @@ export function extractReplyCandidates(replyText: string): Candidate[] {
     }
   }
 
-  return [...base, ...extras];
+  return dedupePageItems(replyText, [...base, ...extras]);
 }
 
 /**
@@ -160,19 +176,37 @@ export function matchClientReply(
   const conflictingDates = new Set(deadlines.map((r) => r.sourceQuote)).size > 1;
 
   for (const item of guarded.verifiedItems) {
-    if (item.status === 'confirmed' && item.span) {
+    if (!item.span) continue;
+
+    // Only downgrade an exclusion when it is explicitly deferred.
+    if (item.status === 'excluded') {
+      const deferred = deferredFeatureConcern(trimmed, item);
+
+      if (deferred) {
+        item.status = 'unclear';
+        item.reason = deferred;
+      }
+
+      continue;
+    }
+
+    if (item.status === 'confirmed') {
       const concern = reviewContext(trimmed, item);
+
       if (concern || (conflictingDates && item.category === 'Timeline')) {
         item.status = 'unclear';
-        item.reason = concern ?? 'Multiple dates appeared in the reply. Confirm which applies to launch.';
+        item.reason =
+          concern ??
+          'Multiple dates appeared in the reply. Confirm which applies to launch.';
       }
     }
   }
 
   const proposals: ReplyProposal[] = [];
   const seenQuotes = new Set<string>();
+  const dedupedVerified = dedupePageItems(trimmed, guarded.verifiedItems);
 
-  for (const item of guarded.verifiedItems) {
+  for (const item of dedupedVerified) {
     if (!item.guardVerified || !item.span || !item.sourceQuote || item.status === 'missing') continue;
     const dedupeKey = item.category + '::' + item.sourceQuote.toLowerCase();
     if (seenQuotes.has(dedupeKey)) continue;
@@ -326,10 +360,21 @@ export function applyReplyEvidence(
 
     if (
       orig.category === 'Content & Assets' &&
-      orig.text === 'Who will supply the written copy?' &&
-      !acceptedForCat.some((p) => /\b(copy|text|content|writing|words)\b/i.test(p.proposedQuote))
+      orig.status === 'missing' &&
+      ![
+        ...acceptedForCat.map((p) => p.proposedQuote),
+        ...active
+          .filter((r) => r.category === 'Content & Assets' && r.status === 'confirmed' && r.sourceQuote)
+          .map((r) => r.sourceQuote!),
+      ].some((q) => /\b(copy|text|content|writing|words)\b/i.test(q))
     ) {
-      return orig;
+      return orig.text === 'Who will supply the written copy?'
+        ? orig
+        : {
+            ...orig,
+            text: 'Who will supply the written copy?',
+            reason: 'Only part of the content is accounted for.',
+          };
     }
 
     return {
@@ -394,7 +439,17 @@ export function applyReplyEvidence(
       !group(category).some(isOpen) &&
       (group(category).some(item => item.resolvedByReplyId) || q.id.startsWith('reopen-q-') ||
         (category === 'Features & Logic' && edges.some(e => e.decision)));
-    (resolved ? answeredQuestions : questions).push(q);
+    let nextQ = q;
+    if (category === 'Content & Assets' && !q.editedByUser && !resolved && q.id === 'q-4') {
+      const owned = confirmed('Content & Assets').map((r) => r.sourceQuote!).filter(Boolean);
+      const hasCopy = owned.some((s) => /\b(copy|text|content|writing|words)\b/i.test(s));
+      if (owned.length && !hasCopy) {
+        nextQ = { ...q, question: `You wrote “${owned[0]}”. Who will provide the written copy, and when?` };
+      } else if (!owned.length && q.question.startsWith('You wrote “')) {
+        nextQ = { ...q, question: 'Who will supply the final copy and images, and when will they be ready?' };
+      }
+    }
+    (resolved ? answeredQuestions : questions).push(nextQ);
   }
   for (const [i, field] of nextBriefFields.entries()) {
     if (!field.isUnresolved || questions.some(q => q.linkedGap === field.label && !q.id.startsWith('context-'))) continue;

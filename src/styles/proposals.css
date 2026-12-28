@@ -60,6 +60,16 @@
     .board-heading {padding-block:10px}
     .board-heading h2 {font-size:23px}
   }
+  @media(max-width:540px) {
+    .review .review-meta:has(> .save-indicator) {
+      display:grid;
+      grid-template-columns:minmax(0,1fr) auto;
+      justify-items:start;
+      gap:4px 8px;
+    }
+    .review-meta > .save-indicator, .review-meta > .review-tools {justify-self:end}
+    .review-meta > button.save-indicator {white-space:normal;max-width:52vw;min-height:34px}
+  }
   @media(max-width:400px) {
     .review .review-meta>button svg {display:none}
   }
