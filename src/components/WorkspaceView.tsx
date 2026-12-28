@@ -6,6 +6,8 @@ import { ApprovalSheet } from './ApprovalSheet';
 import { ReviewHealth } from './ReviewHealth';
 import { EvidenceTrail } from './EvidenceTrail';
 import { statusNames, statuses } from './IntakeView';
+import { ProposalBoard } from './ProposalBoard';
+import { recordActivity } from '../engine/proposalReview';
 import { Findings } from './Findings';
 import { findings, matches, type Filter } from '../engine/findings';
 import { saveProject, watchProjectDeletes, type Snapshot } from './Projects';
@@ -181,7 +183,7 @@ export function WorkspaceView({
   function commitReview(diff: ScopeComparisonResult) {
     try {
       const next = applyRevision(result, diff);
-      setResultState(next);
+      setResult(next);
       showFilter('open');
       recordReview({ ...diff, appliedAt: new Date().toISOString() });
       notify(next === result ? 'Decisions recorded. Scope unchanged.' : 'Approved changes applied to brief and sign-off checks.');
@@ -201,11 +203,11 @@ export function WorkspaceView({
   }), [projectId]);
 
   function setResult(next: AnalysisResult) {
-    setResultState(next);
+    setResultState(recordActivity(result,next));
   }
 
   function updateResultWithReply(next: AnalysisResult) {
-    setResultState(next);
+    setResult(next);
     showFilter('open');
   }
 
@@ -336,9 +338,9 @@ export function WorkspaceView({
   const completed = checklist.filter((c) => c.checked).length;
   const current = requirements.filter(r => matches(r, 'all'));
   const remaining = current.filter(r => matches(r, 'open')).length;
-  const filter = requirements.some(r => matches(r, filterChoice)) ? filterChoice : 'all';
-  const rows = findings(requirements, filter);
-  const active = chosen === '' || requirements.some(r => r.id === chosen && matches(r, filter))
+  const filter = requirements.some(r => matches(r, filterChoice, result.reviewerNotes)) ? filterChoice : 'all';
+  const rows = findings(requirements, filter, result.reviewerNotes);
+  const active = chosen === '' || requirements.some(r => r.id === chosen && matches(r, filter, result.reviewerNotes))
     ? chosen ?? '' : rows[0]?.[0].id ?? '';
 
   function showFilter(next: Filter) {
@@ -407,7 +409,7 @@ export function WorkspaceView({
       onTabChange?.('Evidence');
     }
     setTrace('');
-    if (!matches(item, filter)) setFilter(item.resolvedByReplyId ? 'resolved' : 'all');
+    if (!matches(item, filter, result.reviewerNotes)) setFilter(item.resolvedByReplyId ? 'resolved' : 'all');
     setActive(id);
     requestAnimationFrame(() => {
       const row = document.getElementById('finding-' + id);
@@ -645,6 +647,19 @@ export function WorkspaceView({
               })}
             </time>
           </span>
+          <ProposalBoard
+            result={result}
+            update={setResult}
+            reviewReply={(id) => {
+              goTo('Client reply');
+              requestAnimationFrame(() => {
+                const target = document.getElementById(id ? 'answer-' + id : 'client-reply-input');
+                target?.focus({ preventScroll: true });
+                target?.scrollIntoView({ block: 'center' });
+              });
+            }}
+            inspect={openEvidence}
+          />
           {!tour && (
             <button
               type="button"
@@ -1015,6 +1030,10 @@ export function WorkspaceView({
                 expand={setActive}
                 trace={setTrace}
                 ask={reviewQuestion}
+                reviewReply={() => {
+                  goTo('Client reply');
+                  requestAnimationFrame(() => document.getElementById('client-reply-input')?.focus());
+                }}
               />
               <EvidenceTrail result={result} inspect={openEvidence} check={openCheck} />
               <button className="primary next" onClick={() => goTo('Project brief')}>
@@ -1245,6 +1264,7 @@ export function WorkspaceView({
 
           {tab === 'Client reply' && (
             <ClientReplyPanel
+              inspect={openEvidence}
               provider={provider}
               reviewOnline={reviewOnline}
               draftReply={draftReply}

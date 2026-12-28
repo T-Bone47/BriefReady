@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowRight, Check, Minus, PenLine, Plus } from 'lucide-react';
+import { ReviewerProposal } from './ReviewerProposal';
+import { ArrowRight, Minus, Plus } from 'lucide-react';
 import { matches, topic, type Filter } from '../engine/findings';
 import type { AnalysisResult, RequirementItem } from '../types/brief';
 import { statusNames, statuses } from './IntakeView';
@@ -14,10 +14,11 @@ interface Props {
   expand: (id: string) => void;
   trace: (id: string) => void;
   ask: (id: string) => void;
+  reviewReply: () => void;
 }
 
-const names = { ...statusNames, open: 'Open', all: 'All', resolved: 'Resolved', blocked: 'Blocked' };
-const filters: Filter[] = ['open', ...statuses, 'blocked', 'all', 'resolved'];
+const names = { ...statusNames, proposed: 'Proposed', open: 'Open', all: 'All', resolved: 'Resolved', blocked: 'Blocked' };
+const filters: Filter[] = ['open', 'proposed', ...statuses, 'blocked', 'all', 'resolved'];
 
 export function Findings({
   rows,
@@ -29,8 +30,8 @@ export function Findings({
   expand,
   trace,
   ask,
+  reviewReply,
 }: Props) {
-  const [editing, setEditing] = useState('');
   const { requirements, questions } = result;
   const topics = new Set(rows.map(([item]) => item.category)).size;
   const total = rows.reduce((sum, row) => sum + row.length, 0);
@@ -44,7 +45,7 @@ export function Findings({
       </div>
       <div className="finding-filters" role="group" aria-label="Filter findings">
         {filters.map((key) => {
-          const count = requirements.filter((item) => matches(item, key)).length;
+          const count = requirements.filter((item) => matches(item, key, result.reviewerNotes)).length;
           return (
             (count > 0 || key === 'all') && (
               <button key={key} aria-pressed={key === filter} onClick={() => changeFilter(key)}>
@@ -68,6 +69,7 @@ export function Findings({
           : item.guardVerified === false
             ? 'blocked'
             : item.status;
+        const proposed = group.some(r=>matches(r, 'proposed', result.reviewerNotes));
         const highlight = item.span ? item.id : '';
         return (
           <div
@@ -96,7 +98,10 @@ export function Findings({
                 {group.length > 1 && <small>{group.length} findings</small>}
                 {item.sourceOrigin === 'reply' && <small>Client reply</small>}
               </span>
-              <span className={'badge ' + status}>{names[status]}</span>
+              <span className="finding-state">
+                {proposed && <span className="badge proposed">{group.some(r=>result.reviewerNotes?.[r.id]?.stage==='awaiting')?'Awaiting reply':'Proposed'}</span>}
+                <span className={'badge ' + status}>{proposed ? 'Source ' : ''}{names[status]}</span>
+              </span>
               {open ? <Minus size={16} /> : <Plus size={16} />}
             </button>
             <div className="finding-body" hidden={!open} id={'proof-' + first.id}>
@@ -105,7 +110,7 @@ export function Findings({
                   <p>{item.reason}</p>
                   {prompt && (
                     <div className="ask-client">
-                      <strong>Ask the client</strong>
+                      <strong>{proposed ? 'Original question' : 'Ask the client'}</strong>
                       <p>{prompt.question}</p>
                       <button onClick={() => ask(prompt.id)}>
                         Review question <ArrowRight size={15} />
@@ -184,46 +189,9 @@ export function Findings({
                           )}
                         </div>
                       </details>
-                      {r.guardVerified && r.span && (
-                        <div className="finding-note">
-                          {editing === r.id ? (
-                            <input
-                              aria-label="Reviewer note"
-                              autoFocus
-                              value={r.editedByUser ? r.text : ''}
-                              onChange={(e) =>
-                                setResult({
-                                  ...result,
-                                  requirements: requirements.map((x) =>
-                                    x === r
-                                      ? {
-                                          ...x,
-                                          text: e.target.value,
-                                          editedByUser: !!e.target.value.trim(),
-                                        }
-                                      : x,
-                                  ),
-                                })
-                              }
-                            />
-                          ) : r.editedByUser ? (
-                            <span>Reviewer note · {r.text}</span>
-                          ) : null}
-                          <button
-                            aria-label={editing === r.id ? 'Save note' : 'Edit reviewer note'}
-                            onClick={() => setEditing(editing === r.id ? '' : r.id)}
-                          >
-                            {editing === r.id ? (
-                              <>
-                                <Check size={15} /> Save note
-                              </>
-                            ) : (
-                              <>
-                                <PenLine size={14} /> Edit note
-                              </>
-                            )}
-                          </button>
-                        </div>
+                      {((r.guardVerified && r.span) ||
+                        (r.status==='missing' && (r===first || !!result.reviewerNotes?.[r.id]))) && (
+                        <ReviewerProposal item={r} result={result} update={setResult} reviewReply={reviewReply} />
                       )}
                     </div>
                   ))}

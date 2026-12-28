@@ -174,7 +174,28 @@ export type EngineMode =
   | 'server-deterministic'
   | 'local-deterministic';
 
+// Private planning data. Never pass these values to extraction or Quote Guard.
+export interface ReviewerNote {
+  text: string;
+  startDate?: string;
+  category?: RequirementCategory;
+  mode?: 'working' | 'calendar';
+  stage?: 'awaiting' | 'rejected';
+  since?: string;
+}
+
+export interface ProposalEvent {
+  key: string;
+  category: RequirementCategory;
+  at: string;
+  action: string;
+  detail: string;
+  previous?: ReviewerNote;
+}
+
 export interface AnalysisResult {
+  reviewerNotes?: Record<string, ReviewerNote>;
+  proposalEvents?: ProposalEvent[];
   projectTitle?: string;
   dependencies?: { key: string; parent: string; child: string; id: string; decision?: 'keep' | 'drop' }[];
   dependencyChoices?: Record<string, 'keep' | 'drop'>;

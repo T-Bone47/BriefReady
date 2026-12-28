@@ -1,3 +1,4 @@
+import { quantityWords as words } from './duration.js';
 import type { Candidate } from './audit.js';
 import type { AnalysisResult, ClientReplyRecord, ReplyProposal, RequirementItem } from './brief.js';
 import { featureNames } from './exclusions.js';
@@ -35,7 +36,6 @@ export function commercialTerms(text: string): Candidate[] {
   return items;
 }
 
-const words = ['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen','twenty'];
 const amount = '(\\d{1,3}|' + words.join('|') + ')';
 const shift = new RegExp('\\b(?:push|move|bring|delay|postpone|extend|advance|pull|shift|launch|deliver|deadline|go live)\\b[^.!?;,\\n]{0,55}?\\b' +
   amount + '\\s+(days?|weeks?)\\b(?:\\s+(?:earlier|later|sooner|ahead))?', 'gi');
@@ -103,6 +103,9 @@ export function planChanges(result: AnalysisResult, record: ClientReplyRecord) {
     const n = /^\d+$/.test(m[1]) ? Number(m[1]) : words.indexOf(m[1].toLowerCase());
     const earlier = /\b(?:forward|earlier|sooner|advance|ahead)\b/i.test(m[0]);
     const later = /\b(?:back|delay|postpone|extend|later)\b/i.test(m[0]);
+    // A duration from kickoff is not an instruction to move an existing deadline.
+    if (!earlier && !later && record.proposals.some(p => p.category === 'Timeline' &&
+      p.proposedStatus === 'unclear' && p.span.start < m.index! + m[0].length && p.span.end > m.index!)) continue;
     const days = n * (/week/i.test(m[2]) ? 7 : 1) * (earlier ? -1 : 1);
     const calculatedDate = dates.length === 1 && earlier !== later && n > 0 &&
       !/\b(?:or|between|maybe|if|unless|about|roughly|approximately|around|up to|at least|not)\b|\d\s*[-–—]\s*\d/i.test(m[0]) &&

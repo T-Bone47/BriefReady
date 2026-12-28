@@ -10,7 +10,7 @@
     "start": "node dist/index.js",
     "benchmark": "tsx tests/benchmark.ts",
     "test:pdf": "tsx --tsconfig ../tsconfig.json --test tests/pdf.test.tsx",
-    "test": "tsx --test tests/quoteGuard.test.ts tests/analysis.test.ts tests/round3.test.ts"
+    "test": "tsx --test tests/quoteGuard.test.ts tests/analysis.test.ts tests/round3.test.ts tests/proposals.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",

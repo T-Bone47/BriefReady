@@ -11,6 +11,8 @@ import { ChangePrint, HandoverPrint, ReportPrint } from '../../src/components/Re
 
 test('Client PDFs hide private notes, unchecked questions and unrequested source text', () => {
   const result = audit('Build a modern website quickly. Reference XY-928.');
+  result.proposalEvents = [{key:'plan-1',category:'Budget',at:'2026-12-27T00:00:00.000Z',action:'Edited',detail:'Private history'}];
+  result.reviewerNotes = { 'plan-1': {text:'Private budget',category:'Budget',stage:'awaiting'}, [result.requirements[0].id]: { text: 'Private proposal', startDate: '2027-04-02' } };
   result.acceptanceChecks = generateAcceptanceChecks(result);
   result.acceptanceChecks[0].notes = 'Internal test note';
   Object.assign(result.questions[0], { question: 'Internal question', selected: false });
@@ -19,7 +21,7 @@ test('Client PDFs hide private notes, unchecked questions and unrequested source
     render(<ReportPrint result={result} includeEvidence={false} />),
     render(<ApprovalSheet result={result} />),
   ]) {
-    assert.doesNotMatch(html, /Internal question|Internal test note|XY-928/);
+    assert.doesNotMatch(html, /Internal question|Internal test note|XY-928|Private proposal|Private history|Private budget|2027-04-02/);
     assert.match(html, /Which pages should launch/);
   }
   const draft = render(<ApprovalSheet result={result} />);

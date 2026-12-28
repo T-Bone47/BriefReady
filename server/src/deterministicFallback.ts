@@ -1,3 +1,4 @@
+import { durationReason, projectDuration } from './duration.js';
 import { commercialTerms } from './changes.js';
 import { featureNames } from './exclusions.js';
 import { VAGUE_TERMS_LEXICON } from './lexicon.js';
@@ -179,6 +180,8 @@ export function extractLocal(text: string): Candidate[] {
     items.push({ category: /premium/i.test(match[0]) ? 'Visual Direction' : 'Timeline',
       status: 'unclear', sourceQuote: match[0], reason: 'Ask for a concrete reference or date.' });
   }
+  const duration = projectDuration(text);
+  if (duration) items.push({category:'Timeline', status:'unclear',sourceQuote:duration.phrase,reason:durationReason});
   return items;
 }
 

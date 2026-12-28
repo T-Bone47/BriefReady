@@ -1,3 +1,4 @@
+import { reviewerNote } from './findings.js';
 import { inspectReview, draftNotice } from '../../server/src/intelligence.js';
 import type {
   AcceptanceCheck,
@@ -102,11 +103,21 @@ export function formatExport(result: AnalysisResult) {
           (r.sourceOrigin === 'reply' ? ', client reply' : '') +
           ') — “' +
           r.sourceQuote +
-          '”' +
-          (r.editedByUser ? ' — Reviewer note: ' + r.text : ''),
+          '”',
       ),
   ].join('\n');
 
+  const notes = result.requirements.flatMap(r => {
+    const note = reviewerNote(r, result.reviewerNotes);
+    return note.text.trim() || note.startDate
+      ? ['- ' + r.category + ' — Reviewer note: ' + note.text + (note.startDate ? ' · Planning start ' + note.startDate : '')]
+      : [];
+  });
+  for (const [id, note] of Object.entries(result.reviewerNotes ?? {})) {
+    if (note.category && !result.requirements.some(r => r.id === id))
+      notes.push('- ' + note.category + ' — Reviewer proposal: ' + note.text +
+        (note.startDate ? ' · Planning start ' + note.startDate : ''));
+  }
   const replyBlocks = (result.replyEvidence ?? [])
     .filter((rec) => rec.proposals.some((p) => p.decision === 'accepted'))
     .map((rec, idx) =>
@@ -136,6 +147,7 @@ export function formatExport(result: AnalysisResult) {
     result.retired?.length ? '## Retired evidence (outside active scope)\n' +
       result.retired.map(r => '- ' + r.category + ' · ' + r.sourceQuote).join('\n') : '',
     evidence,
+    notes.length ? '## Reviewer notes (internal only)\n' + notes.join('\n') : '',
     questions ? '## Questions for the client\n' + questions : '',
     checklist,
   ]
