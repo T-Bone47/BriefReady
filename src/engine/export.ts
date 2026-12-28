@@ -113,6 +113,11 @@ export function formatExport(result: AnalysisResult) {
       ? ['- ' + r.category + ' — Reviewer note: ' + note.text + (note.startDate ? ' · Planning start ' + note.startDate : '')]
       : [];
   });
+  for (const [id, note] of Object.entries(result.reviewerNotes ?? {})) {
+    if (note.category && !result.requirements.some(r => r.id === id))
+      notes.push('- ' + note.category + ' — Reviewer proposal: ' + note.text +
+        (note.startDate ? ' · Planning start ' + note.startDate : ''));
+  }
   const replyBlocks = (result.replyEvidence ?? [])
     .filter((rec) => rec.proposals.some((p) => p.decision === 'accepted'))
     .map((rec, idx) =>

@@ -1,0 +1,66 @@
+@media screen {
+  .board-trigger b {background:var(--accent);color:var(--on);padding:2px 6px;border-radius:20px;font:600 11px var(--mono)}
+  .proposal-board {
+    width:min(730px,95vw);max-height:90dvh;padding:0;overflow:auto;overscroll-behavior:contain;
+    cursor:auto; text-align:left; font: 450 15px/1.5 var(--label); color:var(--ink);
+    background:var(--paper); overflow-wrap:anywhere;
+  }
+  .board-heading,.board-actions,.plan-title,.board-tabs,.plan-link {
+    display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;
+  }
+  .board-heading,.plan-title,.board-actions {justify-content:space-between}
+  .board-heading {position:sticky;top:0;z-index:1;background:var(--paper);padding:16px var(--inset);border-bottom:1px solid var(--rule)}
+  .board-heading small,.proposal-delta small {font:600 11px/1.5 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .board-heading h2 {font:600 27px var(--display);margin:0}
+  .board-content,.plan-item,.proposal-match,.proposal-clarify {display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+  .board-content {padding:16px var(--inset) var(--inset)}
+  .board-content p,.proposal-match p {margin:0}
+  .board-content>p,.board-content small,.plan-event time {color:var(--muted);font-size:13px}
+  .board-tabs {border-bottom:1px solid var(--rule)}
+  .board-tabs button,.plan-link {font:650 13px/1.35 var(--label);min-height:38px;color:var(--accent);gap:6px}
+  .board-tabs button {color:var(--muted);border-bottom:3px solid transparent}
+  .board-tabs button[aria-pressed=true] {color:var(--accent);border-color:currentColor}
+  .board-tabs button:hover,.plan-link:hover {text-decoration:underline;text-underline-offset:4px}
+  .plan-item,.plan-event {border-bottom:1px solid var(--rule);padding:4px 0 12px;gap:8px}
+  .proposal-board article.plan-item {border-top:none}
+  .plan-item:last-child,.plan-event:last-child {border-bottom:none;padding-bottom:0}
+  .plan-title h3 {font:600 21px var(--display);margin:0}
+  .plan-title strong {color:var(--amber);font:650 13px var(--label)}
+  .plan-title strong:is([data-status=Confirmed],[data-status=Revised]) {color:var(--accent)}
+  .plan-event {display:grid;grid-template-columns:155px minmax(0,1fr) auto;align-items:baseline}
+  .proposal-board .plan-event time {display:block;font:500 12px/1.6 var(--mono)}
+  .plan-create {display:grid;grid-template-columns:minmax(0,1fr) 155px auto;gap:10px;align-items:end;padding:14px;background:var(--well);border-radius:6px}
+  .plan-create small {grid-column:1/-1}
+  .plan-create label,.proposal-clarify label,.schedule-choice {font:650 13px var(--label);display:grid;gap:5px}
+  .plan-create :is(input,select),.schedule-choice select,.proposal-clarify textarea {
+    font:450 15px/1.4 var(--label);background:var(--paper);color:var(--ink);
+    width:100%;min-width:0;padding:9px;border:1px solid var(--border);border-radius:5px;
+  }
+  .schedule-choice {grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px}
+  .proposal-match {margin:14px 0;gap:10px}
+  .proposal-delta {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;background:var(--well);padding:14px;border-left:3px solid var(--accent);overflow-wrap:anywhere}
+  .proposal-delta b {display:block;color:var(--ink);font:600 17px/1.4 var(--display)}
+  .proposal-delta p {grid-column:1/-1;font-size:14px}
+  .proposal-delta strong,.proposal-impact summary {color:var(--accent);font-weight:680}
+  .proposal-impact summary {cursor:pointer;font-size:14px}
+  .proposal-alert {color:var(--amber);font-weight:650}
+  .proposal-clarify {gap:5px;justify-items:start}
+  .proposal-clarify label {width:100%}
+  @media(max-width:640px) {
+    .review-meta>span {display:none}
+    .review .review-meta {justify-content:space-between;flex-wrap:wrap}
+    .plan-create,.plan-event,.proposal-delta {grid-template-columns:minmax(0,1fr)}
+    .plan-create :is(input,select),.schedule-choice select,.proposal-clarify textarea {font-size:16px}
+    .board-tabs {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0 6px}
+    .board-tabs button {grid-column:span 2;line-height:1.5}
+    .board-tabs button:first-child {grid-column:span 1}
+    .board-tabs button:nth-child(n+3) {grid-column:span 3}
+    .board-tabs button[aria-pressed=true] {background:var(--well)}
+    .plan-event {gap:3px}
+    .board-heading {padding-block:10px}
+    .board-heading h2 {font-size:23px}
+  }
+  @media(max-width:400px) {
+    .review .review-meta>button svg {display:none}
+  }
+}

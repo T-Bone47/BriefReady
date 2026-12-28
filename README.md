@@ -25,7 +25,11 @@ Select **modern** to highlight the original wording. Edit a field in **Project b
 
 In **Evidence**, expand an open finding and choose **Suggest an answer**. Save a reviewer note to add it to **Proposed**. Its source stays unclear or missing until client evidence resolves it. Proposals are saved with the project and included in internal Markdown and Copy report. They stay outside the client PDFs and selected questions.
 
-For a deadline such as “in 3 weeks”, enter an agreed start date to preview a date 21 calendar days later. With no start date, **Confirm with client** drafts a request for both dates. Review and copy the message yourself. In **Client reply**, paste the actual answer and accept the verified date. A duration alone stays open. Undoing the answer restores the proposal.
+Open **Proposals** at the top of the review to see suggestions, pending replies, outcomes and history. The dashboard suggests a topic for dates, amounts, page counts and common features. You can override it. Copying a message leaves the proposal in draft. Mark it as awaiting a reply after you send it outside BriefReady. Edits and decisions appear in the project history, which is included in project JSON. Keep that file private.
+
+In **Client reply**, compare the proposed terms with the client’s quote, preview changes to acceptance checks and copy a clarification if needed. Only a reviewed, active matching quote can resolve the proposal. **Undo decision** returns the quote to pending review and recalculates the brief. A quick “Okay” on its own does not confirm the proposal.
+
+For a deadline such as “in 3 weeks”, enter an agreed start date to preview a date 21 calendar days later. Working days skip Saturdays and Sundays and count weekday holidays. A working week is five days. A fortnight defaults to 14 calendar days. With no start date, **Confirm with client** drafts a request for both dates. Review and copy the message yourself. In **Client reply**, paste the actual answer and accept the verified date. A duration alone stays open. Undoing the answer restores the proposal.
 
 ## Round 3 improvements
 

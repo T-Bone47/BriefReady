@@ -49,6 +49,8 @@ export function approvalConcern(text: string, start: number, end: number) {
 // the extractor returns a bare feature and omits the rest of the sentence.
 export function reviewContext(text: string, item: RequirementItem): string | undefined {
   const quote = item.sourceQuote!;
+  if (/^(?:yes|yep|yeah|ok(?:ay)?|sure|fine|agreed|confirmed|sounds good|looks good|go ahead|do it)[.!?\s]*$/i.test(quote.trim()))
+    return 'Ask for the actual decision. An acknowledgement alone does not specify the scope.';
   const review = 'Check whether this is excluded, tentative or one of several alternatives.';
   const timeline = item.category === 'Timeline';
   if (timeline && hasDuration(quote)) return durationReason;

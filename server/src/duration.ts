@@ -30,7 +30,10 @@ const duration = new RegExp(
 );
 
 export function hasDuration(text: string) {
-  return !!text.match(duration);
+  return (
+    !!text.match(duration) ||
+    /\b(?:fortnight|(?:business|working)\s+(?:days?|weeks?))\b/i.test(text)
+  );
 }
 
 export function calendarDuration(text: string) {
@@ -70,12 +73,34 @@ export function calendarDuration(text: string) {
   return { phrase: match[0], days: amount * (/^week/i.test(match[2]) ? 7 : 1) };
 }
 
-export function deadlineFrom(start: string, days: number) {
+// A working week is Monday through Friday. No holiday calendar is assumed.
+export function planningDuration(text: string) {
+  const converted = text
+    .replace(/\b(?:(?:a|one)\s+)?fortnight\b/gi, '14 days')
+    .replace(/\b(?:working|business)\s+(days?|weeks?)\b/gi, '$1');
+  const value = calendarDuration(converted);
+  if (!value) return;
+  const working = /\b(?:working|business)\s+(?:days?|weeks?)\b/i.test(text);
+  const weeks = /weeks?$/i.test(value.phrase);
+  const count = weeks ? value.days / 7 : value.days;
+  const phrase =
+    text.match(/\b(?:(?:a|one)\s+)?fortnight\b/i)?.[0] ??
+    text.match(/\b\w+\s+(?:working|business)\s+(?:days?|weeks?)\b/i)?.[0] ??
+    value.phrase;
+  return { phrase, days: working && weeks ? count * 5 : value.days, working, weeks, count };
+}
+
+export function deadlineFrom(start: string, days: number, working = false) {
   if (!/^[1-9]\d{3}-\d\d-\d\d$/.test(start) || !Number.isInteger(days) || days < 1 || days > 6993)
     return;
   const date = new Date(start + 'T00:00:00Z');
   if (!Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== start) return;
-  date.setUTCDate(date.getUTCDate() + days);
+  if (working) {
+    for (let remaining = days; remaining > 0;) {
+      date.setUTCDate(date.getUTCDate() + 1);
+      if (date.getUTCDay() !== 0 && date.getUTCDay() !== 6) remaining--;
+    }
+  } else date.setUTCDate(date.getUTCDate() + days);
   if (date.getUTCFullYear() > 9999) return;
   return date.toISOString().slice(0, 10);
 }
@@ -95,7 +120,7 @@ export function projectDuration(text: string) {
       )
     )
       continue;
-    const parsed = calendarDuration(candidate);
+    const parsed = planningDuration(candidate);
     if (!parsed) continue;
     if (
       /\b(?:project|website|app|launch|deadline|deliver|ready|complete[d]?|finish|build|go live|due|timeline)\b/i.test(

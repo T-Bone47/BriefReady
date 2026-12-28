@@ -2,10 +2,11 @@ import { useRef, useState } from 'react';
 import { ArrowRight, Check, Copy, PenLine, X } from 'lucide-react';
 import type { AnalysisResult, RequirementItem, ReviewerNote } from '../types/brief';
 import { matches, reviewerNote, topic } from '../engine/findings';
+import { detectTopic, categoryLabel, saveNote, type Plan } from '../engine/proposalReview';
 import { proposalFor } from '../engine/proposals';
 
 interface Props {
-  item: RequirementItem;
+  item: RequirementItem | Plan;
   result: AnalysisResult;
   update: (next: AnalysisResult) => void;
   reviewReply: () => void;
@@ -17,15 +18,12 @@ export function ReviewerProposal({ item, result, update, reviewReply }: Props) {
   const [notice, setNotice] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const note = reviewerNote(item, result.reviewerNotes);
-  const open = matches(item, 'open');
-  const { duration, date, question } = proposalFor(item, note);
+  const note = 'note' in item ? item.note : reviewerNote(item, result.reviewerNotes);
+  const open = 'note' in item || matches(item, 'open');
+  const { duration, date, question, working, units } = proposalFor(item, note);
   const planning = open && !!(note.text.trim() || duration);
   function save(next: ReviewerNote) {
-    const reviewerNotes = { ...result.reviewerNotes };
-    if (!next.text && !next.startDate && !item.editedByUser) delete reviewerNotes[item.id];
-    else reviewerNotes[item.id] = next;
-    update({ ...result, reviewerNotes });
+    update(saveNote(result, item.id, next, open ? item.category : undefined));
   }
   function commit() {
     const text = draft?.trim() || '';
@@ -41,6 +39,7 @@ export function ReviewerProposal({ item, result, update, reviewReply }: Props) {
       setNotice('Copy the selected text with your device’s copy command.');
     }
   }
+  const detected = draft && detectTopic(draft);
   const edit = (
     <button type="button" aria-label="Edit reviewer note" onClick={() => setDraft(note.text)}>
       <PenLine size={14} /> {note.text || !open ? 'Edit note' : 'Suggest an answer'}
@@ -54,6 +53,7 @@ export function ReviewerProposal({ item, result, update, reviewReply }: Props) {
           <input
             aria-label="Reviewer note"
             autoFocus
+            maxLength={1000}
             value={draft}
             placeholder={
               open && item.category === 'Timeline' ? 'e.g. In 3 weeks' : 'Add a note for your team'
@@ -62,10 +62,19 @@ export function ReviewerProposal({ item, result, update, reviewReply }: Props) {
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
               if (e.key === 'Enter') commit();
-              if (e.key === 'Escape') setDraft(null);
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setDraft(null);
+              }
             }}
           />
         </label>
+        {detected && (
+          <small>
+            Detected {categoryLabel(detected).toLowerCase()}
+            {detected !== item.category ? '. Use Proposals to add it under that topic.' : ''}
+          </small>
+        )}
         {open && (
           <small>Saving adds a proposal. Only client evidence can resolve this finding.</small>
         )}
@@ -77,6 +86,15 @@ export function ReviewerProposal({ item, result, update, reviewReply }: Props) {
             <Check size={15} /> Save note
           </button>
         </div>
+      </div>
+    );
+  if (!open && note.category && note.text)
+    return <div className="finding-note">Original proposal · {note.text}</div>;
+  if (note.stage === 'rejected' && open)
+    return (
+      <div className="finding-note">
+        Proposal rejected{' '}
+        <button onClick={() => save({ ...note, stage: undefined })}>Reopen proposal</button>
       </div>
     );
   if (!planning)
@@ -103,7 +121,7 @@ export function ReviewerProposal({ item, result, update, reviewReply }: Props) {
                 min="1000-01-01"
                 max="9999-12-31"
                 value={note.startDate ?? ''}
-                onChange={(e) => save({ text: note.text, startDate: e.target.value || undefined })}
+                onChange={(e) => save({ ...note, startDate: e.target.value || undefined })}
               />
             </label>
             <div aria-live="polite">
@@ -111,14 +129,31 @@ export function ReviewerProposal({ item, result, update, reviewReply }: Props) {
               <b>{date || (note.startDate ? 'Check the start date' : 'Choose a start date')}</b>
             </div>
           </div>
+          <label className="schedule-choice">
+            Count
+            <select
+              value={working ? 'working' : 'calendar'}
+              onChange={(e) => save({ ...note, mode: e.target.value as 'working' | 'calendar' })}
+            >
+              <option value="calendar">Calendar days</option>
+              <option value="working">Working days · Mon–Fri</option>
+            </select>
+          </label>
           <small>
-            {duration.days} calendar {duration.days === 1 ? 'day' : 'days'} after the start. The
-            start counts as day zero.
+            {duration.days} {units} after the start.{' '}
+            {working
+              ? 'Weekends are skipped. Public holidays are counted on weekdays.'
+              : 'Weekends are included.'}
+            {date && !working && [0, 6].includes(new Date(date + ' UTC').getUTCDay()) && (
+              <b> This date falls on a weekend.</b>
+            )}
           </small>
         </>
       )}
       <div className="proposal-actions">
-        <small>Awaiting client confirmation</small>
+        <small>
+          {note.stage === 'awaiting' ? 'Awaiting reply' : 'No message sent by BriefReady'}
+        </small>
         <button
           className="proposal-primary"
           type="button"
@@ -165,6 +200,17 @@ export function ReviewerProposal({ item, result, update, reviewReply }: Props) {
             <Copy size={15} /> Copy message
           </button>
           <p role="status">{notice}</p>
+          {note.stage !== 'awaiting' && (
+            <button
+              type="button"
+              onClick={() => {
+                save({ ...note, stage: 'awaiting' });
+                setNotice('Marked as awaiting reply. No message was sent by BriefReady.');
+              }}
+            >
+              I’ve sent this · Mark awaiting reply
+            </button>
+          )}
           <p>Paste the client’s actual answer in Client reply, then review the matching quote.</p>
           <button
             type="button"

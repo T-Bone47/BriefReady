@@ -1,4 +1,5 @@
-import { calendarDuration } from '../../server/src/duration';
+import { ProposalMatch } from './ProposalBoard';
+import { planningDuration } from '../../server/src/duration';
 import { referenceOptions } from '../../server/src/changes';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -365,7 +366,7 @@ export function ClientReplyPanel({ inspect, result, onUpdate, notify, draftReply
                   <div className="r3-proposals">
                     {rec.proposals.map((p) => (
                       <article
-                        key={p.id}
+                        key={p.id} id={'answer-'+p.id} tabIndex={-1}
                         className={'r3-proposal-card decision-' + p.decision}
                       >
                         <div className="row">
@@ -379,6 +380,7 @@ export function ClientReplyPanel({ inspect, result, onUpdate, notify, draftReply
                         </div>
                         <p className="r3-matched-q">{p.questionText}</p>
                         <blockquote className="r3-quote">“{p.proposedQuote}”</blockquote>
+                        <ProposalMatch result={result} record={rec} answer={p} accept={()=>setProposalDecision(rec.id,p.id,'accepted')} />
                         {p.change?.kind === 'reference' ? <label className="change-target">
                           Remove from active scope
                           <select disabled={p.decision !== 'pending'} value={p.change.targetId ?? ''}
@@ -396,7 +398,7 @@ export function ClientReplyPanel({ inspect, result, onUpdate, notify, draftReply
                           <small>Confirm the intended feature with the client before accepting.</small>
                         </label> : p.change ? <p className="r3-reason"><b>{p.change.previous} → {p.change.calculatedDate ?? p.proposedQuote}</b>
                           {p.change.kind === 'shift' && ' · Calculated date'}</p> : <p className="r3-reason">{p.reason}</p>}
-                        {p.category === 'Timeline' && p.proposedStatus === 'unclear' && calendarDuration(p.proposedQuote) &&
+                        {p.category === 'Timeline' && p.proposedStatus === 'unclear' && planningDuration(p.proposedQuote) &&
                           p.decision !== 'rejected' && (
                             p.decision === 'pending' ? <p className="r3-hint">Accept to record this duration. The deadline stays open until you confirm a date.</p> :
                             result.requirements.some(item => item.id === 'reply-req-' + p.id && !item.resolvedByReplyId) &&

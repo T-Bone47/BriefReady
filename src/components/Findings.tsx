@@ -99,7 +99,7 @@ export function Findings({
                 {item.sourceOrigin === 'reply' && <small>Client reply</small>}
               </span>
               <span className="finding-state">
-                {proposed && <span className="badge proposed">Proposed</span>}
+                {proposed && <span className="badge proposed">{group.some(r=>result.reviewerNotes?.[r.id]?.stage==='awaiting')?'Awaiting reply':'Proposed'}</span>}
                 <span className={'badge ' + status}>{proposed ? 'Source ' : ''}{names[status]}</span>
               </span>
               {open ? <Minus size={16} /> : <Plus size={16} />}

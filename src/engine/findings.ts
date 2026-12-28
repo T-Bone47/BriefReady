@@ -2,7 +2,7 @@ import { categories, decisions, isOpen, labels } from '../../server/src/audit';
 import type { RequirementItem, RequirementStatus, AnalysisResult, ReviewerNote } from '../types/brief';
 
 export type Filter = RequirementStatus | 'open' | 'all' | 'resolved' | 'blocked' | 'proposed';
-export const topic = (item: RequirementItem) => labels[categories.indexOf(item.category)];
+export const topic = (item: Pick<RequirementItem, "category">) => labels[categories.indexOf(item.category)];
 
 type Notes = AnalysisResult['reviewerNotes'];
 
@@ -17,7 +17,7 @@ export function matches(item: RequirementItem, filter: Filter, notes?: Notes) {
   if (item.guardVerified === false) return filter === 'blocked';
   if (filter === 'proposed') {
     const note = reviewerNote(item, notes);
-    return isOpen(item) && !!(note.text.trim() || note.startDate);
+    return note.stage !== 'rejected' && isOpen(item) && !!(note.text.trim() || note.startDate);
   }
   return filter === 'open' ? isOpen(item) : filter === item.status;
 }

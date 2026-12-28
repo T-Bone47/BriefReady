@@ -6,6 +6,8 @@ import { ApprovalSheet } from './ApprovalSheet';
 import { ReviewHealth } from './ReviewHealth';
 import { EvidenceTrail } from './EvidenceTrail';
 import { statusNames, statuses } from './IntakeView';
+import { ProposalBoard } from './ProposalBoard';
+import { recordActivity } from '../engine/proposalReview';
 import { Findings } from './Findings';
 import { findings, matches, type Filter } from '../engine/findings';
 import { saveProject, type Snapshot } from './Projects';
@@ -141,7 +143,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
   function commitReview(diff: ScopeComparisonResult) {
     try {
       const next = applyRevision(result, diff);
-      setResultState(next);
+      setResult(next);
       showFilter('open');
       recordReview({ ...diff, appliedAt: new Date().toISOString() });
       notify(next === result ? 'Decisions recorded. Scope unchanged.' : 'Approved changes applied to brief and sign-off checks.');
@@ -152,11 +154,11 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
   const [saveError, setSaveError] = useState(false);
 
   function setResult(next: AnalysisResult) {
-    setResultState(next);
+    setResultState(recordActivity(result,next));
   }
 
   function updateResultWithReply(next: AnalysisResult) {
-    setResultState(next);
+    setResult(next);
     showFilter('open');
   }
 
@@ -538,6 +540,13 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
               })}
             </time>
           </span>
+          <ProposalBoard result={result} update={setResult} reviewReply={(id)=>{
+            goTo('Client reply');
+            requestAnimationFrame(()=>{
+              const target = document.getElementById(id ? 'answer-'+id : 'client-reply-input');
+              target?.focus({preventScroll:true});target?.scrollIntoView({block:'center'});
+            });
+          }} inspect={openEvidence}/>
           <button onClick={leave}>
             <ArrowLeft size={15} />
             {tour ? 'Exit demo' : 'Edit request'}

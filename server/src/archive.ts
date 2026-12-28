@@ -57,8 +57,15 @@ const reply = z.strictObject({
   revision:z.strictObject({removedIds:z.array(id), decisions:z.array(diff)}).optional(), proposals:z.array(proposal),
 });
 const choice = z.enum(['keep','drop']);
+const reviewerNote = z.strictObject({
+  text:str, startDate:z.iso.date().optional(), category:category.optional(),
+  mode:z.enum(['working','calendar']).optional(),stage:z.enum(['awaiting','rejected']).optional(),
+  since:z.iso.datetime().optional(),
+});
 const result = z.strictObject({
-  reviewerNotes:z.record(id,z.strictObject({text:str,startDate:z.iso.date().optional()})).optional(),
+  reviewerNotes:z.record(id,reviewerNote).optional(),
+  proposalEvents:z.array(z.strictObject({key:id,category,at:z.iso.datetime(),action:str,detail:str,
+    previous:reviewerNote.optional()})).optional(),
   projectTitle:str.optional(), requestId:id, originalRequest:str.min(1).max(3000), analyzedAt:str,
   engineMode:z.enum(['local-deterministic','server-deterministic','live-gemini-api','live-openai-api','live-groq-api','live-anthropic-api']),
   hybrid:z.strictObject({added:n,reviewed:n}).optional(), fallback:str.optional(), summaryLine:str,
