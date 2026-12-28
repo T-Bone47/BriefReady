@@ -4,7 +4,15 @@ import type { Candidate } from './audit.js';
 // Keep the negation in the evidence. A single list is one quoted boundary.
 export const featureNames =
   /\b(?:cash on delivery|payment integration|payment stuff|razorpay|stripe|paypal|whatsapp(?: ordering)?|login page|account dashboard|email notifications?|order history|guest checkout|saved cards?|download invoices?|two-factor authentication|wholesale inquiry form|contact form|booking form|checkout|login|authentication|search filter|payment gateway|newsletter signup|book a call|admin dashboard|admin panel|blog section|shopping cart|online payments?|payments?|sign[- ]?up|booking system|search|CMS|user accounts?|registration|chatbot|social login|live chat|blog|analytics|password reset|dark mode|subscriptions?|user profiles?|file uploads?)\b/gi;
-const item = String.raw`(?:(?:a|an|the|any|our)\s+)?` + featureNames.source;
+// Deliverables that clients frequently exclude alongside features (e.g. "Do not include a mobile app or admin dashboard.")
+// Kept separate from featureNames so positive mentions are not double-extracted under Features & Logic.
+export const deliverableExclusions =
+  /\b(?:mobile apps?|web apps?|desktop apps?|ios apps?|android apps?|chatbots?|online stores?|storefronts?|landing pages?|portfolio sites?|logo design|brochures?|redesign)\b/gi;
+export const excludedTerms = new RegExp(
+  '(?:' + deliverableExclusions.source + '|' + featureNames.source + ')',
+  'gi',
+);
+const item = String.raw`(?:(?:a|an|the|any|our)\s+)?` + excludedTerms.source;
 const list = item + String.raw`(?:(?:,\s*(?:(?:or|and)\s+)?|\s+(?:or|and|nor)\s+)` + item + ')*';
 const negative = String.raw`\b(?:ditch|hata do|no(?: need for)?|without|exclude|skip|avoid|remove|drop|scrap|cancel|forget|leave out|(?:do not|don['’]t|never) (?:include|add|need|want|build|use))\s+`;
 const suffix = String.raw`\s+(?:(?:is|are)\s+)?(?:nahi chahiye|mat rakho|hata do|excluded|out of scope|not required|not needed|not included|unnecessary)\b`;
@@ -38,14 +46,14 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
     );
   });
   // A later “login page” is not a second occurrence of the feature “login”.
-  const mentions = Array.from(text.matchAll(featureNames));
+  const mentions = Array.from(text.matchAll(excludedTerms));
   const entries = raw
     .map((c) => ({ ...c }))
     .filter((c) => {
       if (!c.sourceQuote.trim() || !text.includes(c.sourceQuote)) return true;
       // Keep the positive occurrence when another sentence disagrees.
-      if (c.category === 'Features & Logic') {
-        const sameFeature = mentions.filter(m => m[0] === c.sourceQuote);
+      if (c.category === 'Features & Logic' || c.category === 'Deliverable') {
+        const sameFeature = mentions.filter(m => m[0].toLowerCase() === c.sourceQuote.toLowerCase());
         if (sameFeature.length) return sameFeature.some(m => !ranges.some(b =>
           m.index! >= b.index! && m.index! + m[0].length <= b.index! + b[0].length));
       }
@@ -135,8 +143,8 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
       targetedReversal.test(x.sourceQuote) ||
       discourseReversal.test(xClause.trim()) ||
       (xClause.trim() === '' && prevSentenceReversal.test(prevSentence));
-    const names = Array.from(x.sourceQuote.matchAll(featureNames), (m) => m[0].toLowerCase());
-    const laterMention = Array.from(text.slice(xPos + x.sourceQuote.length).matchAll(featureNames)).some(
+    const names = Array.from(x.sourceQuote.matchAll(excludedTerms), (m) => m[0].toLowerCase());
+    const laterMention = Array.from(text.slice(xPos + x.sourceQuote.length).matchAll(excludedTerms)).some(
       (m) => names.includes(m[0].toLowerCase()),
     );
     const opposing = entries.filter(
@@ -144,11 +152,11 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
         c !== x &&
         c.status !== 'missing' &&
         c.status !== 'excluded' &&
-        c.category === x.category &&
+        (c.category === x.category || (x.category === 'Features & Logic' && c.category === 'Deliverable')) &&
         c.sourceQuote &&
         text.includes(c.sourceQuote) &&
         !cue.test(c.sourceQuote) &&
-        Array.from(c.sourceQuote.matchAll(featureNames), (m) => m[0].toLowerCase()).some((n) =>
+        Array.from(c.sourceQuote.matchAll(excludedTerms), (m) => m[0].toLowerCase()).some((n) =>
           names.includes(n),
         ),
     );
@@ -159,7 +167,7 @@ export function classifyExclusions(text: string, raw: Candidate[]): Candidate[] 
         opposing.every(
           (c) =>
             text.indexOf(c.sourceQuote) < xPos &&
-            Array.from(c.sourceQuote.matchAll(featureNames)).every((m) =>
+            Array.from(c.sourceQuote.matchAll(excludedTerms)).every((m) =>
               names.includes(m[0].toLowerCase()),
             ),
         )

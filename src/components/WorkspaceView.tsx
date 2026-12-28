@@ -8,7 +8,7 @@ import { EvidenceTrail } from './EvidenceTrail';
 import { statusNames, statuses } from './IntakeView';
 import { Findings } from './Findings';
 import { findings, matches, type Filter } from '../engine/findings';
-import { saveProject, type Snapshot } from './Projects';
+import { saveProject, watchProjectDeletes, type Snapshot } from './Projects';
 import { useEffect, useRef, useState } from 'react';
 import {
   Columns2,
@@ -55,7 +55,7 @@ const tabIcons = [
   ClipboardCheck,
   ListChecks,
 ];
-const tabs = [
+export const tabs = [
   'Evidence',
   'Project brief',
   'Questions',
@@ -69,9 +69,34 @@ const stages = [
   { name: 'Clarification', sections: tabs.slice(2, 5) },
   { name: 'Delivery', sections: tabs.slice(5) },
 ];
-type Tab = (typeof tabs)[number];
+export type Tab = (typeof tabs)[number];
+
+export const tabToSlug = (tab: Tab) => tab.toLowerCase().replace(/\s+/g, '-');
+export const slugToTab = (slug?: string): Tab | undefined =>
+  tabs.find((t) => tabToSlug(t) === slug?.toLowerCase());
+export function buildReviewHash(projectId: string, tab: Tab) {
+  return `#/review/${encodeURIComponent(projectId)}/${tabToSlug(tab)}`;
+}
+export function parseReviewHash(hash: string): { id: string; tab?: Tab } | null {
+  const m = hash.match(/^#\/review\/([^/]+)(?:\/([^/]+))?\/?$/);
+  if (!m) return null;
+  try {
+    return {
+      id: decodeURIComponent(m[1]),
+      tab: m[2] ? slugToTab(decodeURIComponent(m[2])) : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
 
 interface Props {
+  projectKey?: string;
+  initialAutosave?: boolean;
+  routeTab?: Tab;
+  onTabChange?: (tab: Tab) => void;
+  onAutosaveChange?: (autosave: boolean) => void;
+  onSessionChange?: (snapshot: Snapshot, autosave: boolean) => void;
   saved?: Snapshot;
   guided: boolean;
   provider: string;
@@ -82,7 +107,22 @@ interface Props {
   notify: (msg: string) => void;
 }
 
-export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, reviewOnline, provider }: Props) {
+export function WorkspaceView({
+  projectKey,
+  initialAutosave,
+  routeTab,
+  onTabChange,
+  onAutosaveChange,
+  onSessionChange,
+  initial,
+  onBack,
+  notify,
+  tour,
+  saved,
+  guided,
+  reviewOnline,
+  provider,
+}: Props) {
   const approval = useRef<HTMLDialogElement>(null);
   const [checkFilter, setCheckFilter] = useState<'all' | AcceptanceStatus>('all');
   function openCheck(id:string) {
@@ -147,9 +187,18 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
       notify(next === result ? 'Decisions recorded. Scope unchanged.' : 'Approved changes applied to brief and sign-off checks.');
     } catch (error) { notify((error as Error).message); }
   }
-  const [projectId] = useState(() => saved?.id ?? crypto.randomUUID());
-  const [autosave, setAutosave] = useState(!!saved && !saved.imported);
+  const [projectId] = useState(() => projectKey ?? saved?.id ?? crypto.randomUUID());
+  const [autosave, setAutosave] = useState(() => initialAutosave ?? (!!saved && !saved.imported));
+  const [hasSavedCopy, setHasSavedCopy] = useState(() => Boolean(saved && !saved.imported));
   const [saveError, setSaveError] = useState(false);
+
+  useEffect(() => watchProjectDeletes(id => {
+    if (id !== null && id !== projectId) return;
+    // Keep an open draft usable, but never recreate its saved copy automatically.
+    setAutosave(false);
+    setHasSavedCopy(false);
+    setSaveError(false);
+  }), [projectId]);
 
   function setResult(next: AnalysisResult) {
     setResultState(next);
@@ -168,25 +217,82 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
     ? applyReplyEvidence({ ...initial, choices: result.choices, dependencyChoices: result.dependencyChoices }, result.replyEvidence ?? []).briefFields
     : initial.briefFields;
 
+  const messageDialog = useRef<HTMLDialogElement>(null);
+  const reportNav = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState<Tab>(
+    routeTab ??
+      (guided ? 'Client reply' : saved && tabs.includes(saved.tab as Tab) ? (saved.tab as Tab) : 'Evidence'),
+  );
+  const [filterChoice, setFilter] = useState<Filter>('open');
+  const [chosen, setActive] = useState<string | null>(null);
+  const [question, setQuestion] = useState('');
+  const [task, setTask] = useState('');
+
+  const isDirty =
+    result !== originalState.current ||
+    draftReply.trim() !== '' ||
+    revisedDraft.trim() !== '' ||
+    revisions.length > 0 ||
+    question.trim() !== '' ||
+    task.trim() !== '' ||
+    Boolean(saved?.imported);
+
+  function toggleAutosave() {
+    if (
+      autosave ||
+      confirm(
+        'Save this review, client messages, notes and future edits in this browser? Storage is unencrypted. Avoid shared devices. Delete saved reviews from Projects.',
+      )
+    ) {
+      setAutosave(!autosave);
+    }
+  }
+
   function leave() {
     if (
-      tour || autosave || (result === originalState.current && !draftReply &&
-        !task && !question && !revisedDraft && revisions.length === 0) ||
-      window.confirm('Return to your request? Report edits will be lost.')
+      tour ||
+      (autosave && !saveError) ||
+      !isDirty ||
+      window.confirm(
+        'Return to your request? Changes are not saved to browser storage while autosave is off (use Forward in this tab before refreshing to return).',
+      )
     )
       onBack();
   }
 
-  const messageDialog = useRef<HTMLDialogElement>(null);
-  const reportNav = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<Tab>(guided ? 'Client reply' :
-    saved && tabs.includes(saved.tab as Tab) ? saved.tab as Tab : 'Evidence');
+  useEffect(() => {
+    if (routeTab && tabs.includes(routeTab) && routeTab !== tab) {
+      setTab(routeTab);
+    }
+  }, [routeTab]);
+
+  useEffect(() => {
+    onAutosaveChange?.(autosave && !saveError);
+  }, [autosave, saveError, onAutosaveChange]);
+
+  useEffect(() => {
+    onSessionChange?.(
+      { id: projectId, initial, result, draftReply, revisedDraft, revisions, selectedVersion, tab, updated: Date.now() },
+      autosave && !saveError,
+    );
+  }, [autosave, saveError, projectId, initial, result, draftReply, revisedDraft, revisions, selectedVersion, tab, onSessionChange]);
+
+  useEffect(() => {
+    if (tour || (autosave && !saveError) || !isDirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [tour, autosave, saveError, isDirty]);
 
   useEffect(() => {
     if (tour || !autosave) return;
     try {
       saveProject({ id: projectId, initial, result, draftReply, revisedDraft, revisions, selectedVersion, tab, updated: Date.now() });
       setSaveError(false);
+      setHasSavedCopy(true);
     } catch {
       setSaveError(true);
       setAutosave(false);
@@ -212,11 +318,6 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
       document.removeEventListener('keydown', escape);
     };
   }, []);
-
-  const [filterChoice, setFilter] = useState<Filter>('open');
-  const [chosen, setActive] = useState<string | null>(null);
-  const [question, setQuestion] = useState('');
-  const [task, setTask] = useState('');
 
   const { requirements, briefFields, questions, checklist } = result;
   const acceptanceChecks = result.acceptanceChecks ?? [];
@@ -249,7 +350,10 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
   function goTo(next: Tab) {
     setTrace('');
     if (tour) setCompare(false);
-    setTab(next);
+    if (next !== tab) {
+      setTab(next);
+      onTabChange?.(next);
+    }
     const nav = reportNav.current;
     if (nav) requestAnimationFrame(() => {
       nav.querySelector('.stage-sections button[aria-pressed="true"]')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
@@ -298,7 +402,10 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
   function openEvidence(id: string) {
     const item = requirements.find(r => r.id === id);
     if (!item) return;
-    setTab('Evidence');
+    if (tab !== 'Evidence') {
+      setTab('Evidence');
+      onTabChange?.('Evidence');
+    }
     setTrace('');
     if (!matches(item, filter)) setFilter(item.resolvedByReplyId ? 'resolved' : 'all');
     setActive(id);
@@ -538,6 +645,29 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
               })}
             </time>
           </span>
+          {!tour && (
+            <button
+              type="button"
+              className={'save-indicator ' + (saveError ? 'error' : autosave ? 'saved' : 'unsaved')}
+              aria-pressed={autosave}
+              onClick={toggleAutosave}
+              title={
+                autosave
+                  ? 'Changes are automatically saved in this browser. Click to pause autosave.'
+                  : 'Changes stay in memory only. Click to enable local browser autosave.'
+              }
+            >
+              {saveError
+                ? 'Save failed · Unsaved'
+                : autosave
+                  ? 'Autosaved locally'
+                  : hasSavedCopy
+                    ? 'Autosave off · Edits unsaved'
+                    : isDirty
+                      ? 'Unsaved changes'
+                      : 'Not saved'}
+            </button>
+          )}
           <button onClick={leave}>
             <ArrowLeft size={15} />
             {tour ? 'Exit demo' : 'Edit request'}
@@ -564,15 +694,7 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
                 <button
                   className="back save-toggle"
                   aria-pressed={autosave}
-                  onClick={() => {
-                    if (
-                      autosave ||
-                      confirm(
-                        'Save this review, client messages, notes and future edits in this browser? Storage is unencrypted. Avoid shared devices. Delete saved reviews from Projects.',
-                      )
-                    )
-                      setAutosave(!autosave);
-                  }}
+                  onClick={toggleAutosave}
                 >
                   {autosave ? 'Autosave on' : 'Enable autosave'}
                 </button>
@@ -683,6 +805,23 @@ export function WorkspaceView({ initial, onBack, notify, tour, saved, guided, re
         <p role="alert" className="notice">
           Autosave failed. Export your work before leaving or free browser storage and retry.
         </p>
+      )}
+      {!tour && !autosave && !saveError && isDirty && (
+        <div className="notice unsaved-banner" role="status">
+          <span>
+            {hasSavedCopy
+              ? 'Autosave is off — new edits are not saved. Refreshing will revert to your last saved snapshot.'
+              : 'Changes are not saved — refreshing this page will lose your review progress.'}
+          </span>
+          <div className="buttons">
+            <button type="button" className="secondary" onClick={toggleAutosave}>
+              Enable autosave
+            </button>
+            <button type="button" className="secondary" onClick={exportProject}>
+              <Download size={14} /> Export project
+            </button>
+          </div>
+        </div>
       )}
       {guided && (
         <div className="tour-guide judge-guide" aria-live="polite">

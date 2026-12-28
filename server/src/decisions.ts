@@ -1,4 +1,4 @@
-import { featureNames } from './exclusions.js';
+import { excludedTerms } from './exclusions.js';
 import type { AnalysisResult, ClientReplyRecord, RequirementItem } from './brief.js';
 
 export function replyKey(text: string) {
@@ -17,7 +17,7 @@ export function uniqueReplies(records: ClientReplyRecord[]) {
 }
 
 function featureKeys(item: RequirementItem): string[] {
-  return (item.sourceQuote?.toLowerCase().match(featureNames) ?? []).map(name =>
+  return (item.sourceQuote?.toLowerCase().match(excludedTerms) ?? []).map(name =>
     /^(?:online payments?|payment stuff|payments?|payment integration)$/.test(name) ? 'payments' : name);
 }
 
@@ -46,9 +46,10 @@ export function reconcile(result: AnalysisResult, candidates: RequirementItem[],
   if (new Set(dates.map(dateKey)).size > 1) choose(dates);
   const budgets = facts.filter(r => r.category === 'Budget' && r.status === 'confirmed');
   if (new Set(budgets.map(r => r.sourceQuote?.toUpperCase().replace(/[ ,]/g,''))).size > 1) choose(budgets);
-  const features = facts.filter(r => r.category === 'Features & Logic');
+  const features = facts.filter(r => r.category === 'Features & Logic' || r.category === 'Deliverable');
   for (const boundary of features.filter(r => r.status === 'excluded')) {
     const names = featureKeys(boundary);
+    if (!names.length) continue;
     const included = features.filter(r => r.status === 'confirmed' && featureKeys(r).some(n => names.includes(n)));
     if (included.length) choose([...included, boundary]);
   }

@@ -1,4 +1,4 @@
-import { featureNames } from './exclusions.js';
+import { excludedTerms } from './exclusions.js';
 import { categories, labels, readiness } from './audit.js';
 import { runDeterministicServerAudit } from './deterministicFallback.js';
 import type {
@@ -20,7 +20,67 @@ function excerptAround(text: string, span?: { start: number; end: number }): str
 }
 
 function normalizeQuote(q: string): string {
-  return q.trim().toLowerCase().replace(/\s+/g, ' ');
+  return q
+    .trim()
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/["“”`]/g, '')
+    .replace(/(?<![a-z0-9])\.(?![a-z0-9])|(?<![0-9])\.(?![a-z])|(?<=[a-z])\.(?![a-z]{2,})|(?<=\d)\.(?!\d)/g, ' ')
+    .replace(/(?<!\d)[,-]|[,-](?!\d)/g, ' ')
+    .replace(/[;:!?()[\]{}…—–]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function termKeys(quote: string): string[] {
+  return (normalizeQuote(quote).match(excludedTerms) ?? []).map((name) =>
+    /^(?:online payments?|payment stuff|payments?|payment integration)$/.test(name) ? 'payments' : name,
+  );
+}
+
+// Cross-category matching (Deliverable <-> Features & Logic exclusion) requires either
+// a full normalized quote match or a shared multi-word specific term (never generic single
+// words such as "redesign" or "payments" embedded inside a longer deliverable phrase).
+function isSpecificCrossCategoryMatch(
+  deliverableKey: string,
+  deliverableTerms: string[],
+  exclusionTerms: string[],
+): boolean {
+  return exclusionTerms.some((t) => {
+    if (t === deliverableKey) return true;
+    return t.includes(' ') && deliverableTerms.includes(t);
+  });
+}
+
+const stopWords = new Set(['a', 'an', 'the', 'for', 'of', 'our', 'my', 'to', 'and', 'with']);
+function contentWords(q: string): string[] {
+  return normalizeQuote(q)
+    .split(' ')
+    .filter((w) => w.length > 0 && !stopWords.has(w));
+}
+
+function isWordSubset(shorter: string, longer: string): boolean {
+  const s = contentWords(shorter);
+  const l = new Set(contentWords(longer));
+  return s.length > 0 && l.size >= s.length && s.every((w) => l.has(w));
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function containsUnnegatedPhrase(text: string, phrase: string, status: ScopeQuoteRef['status']): boolean {
+  const pattern = new RegExp(`(?<!\\w)${escapeRegExp(phrase.trim())}(?!\\w)`, 'gi');
+  for (const m of text.matchAll(pattern)) {
+    if (status === 'confirmed') {
+      const before = text.slice(0, m.index!).split(/[.!?;\n]/).pop() ?? '';
+      if (/\b(?:no|not|without|exclude|avoid|skip|don't|don’t|do not|never|remove|drop)\s+(?:(?:a|an|the|any|include|add|build|use|want|need|to)\s+)*$/i.test(before)) {
+        continue;
+      }
+    }
+    return true;
+  }
+  return false;
 }
 
 function verifiedQuotesForCategory(
@@ -71,6 +131,101 @@ export function compareScopes(
 
   const items: ScopeDiffItem[] = [];
   let deadlineChanged = false;
+
+  // Pre-match Deliverable requirements against Features & Logic exclusions across categories
+  // (exclusions.ts stores deliverableExclusions like "mobile app" under Features & Logic).
+  const consumedDelivBefore = new Set<string>();
+  const consumedDelivAfter = new Set<string>();
+  const consumedFeatBefore = new Set<string>();
+  const consumedFeatAfter = new Set<string>();
+  const delivBeforeRefs = toRefs(verifiedQuotesForCategory(originalResult, 'Deliverable'));
+  const delivAfterRefs = toRefs(verifiedQuotesForCategory(revisedAudit, 'Deliverable'));
+  const featBeforeRefs = toRefs(verifiedQuotesForCategory(originalResult, 'Features & Logic'));
+  const featAfterRefs = toRefs(verifiedQuotesForCategory(revisedAudit, 'Features & Logic'));
+  const delivExactKeys = new Set(
+    delivBeforeRefs
+      .map((r) => normalizeQuote(r.quote))
+      .filter((k) => delivAfterRefs.some((a) => normalizeQuote(a.quote) === k)),
+  );
+  const featExactKeys = new Set(
+    featBeforeRefs
+      .map((r) => normalizeQuote(r.quote))
+      .filter((k) => featAfterRefs.some((a) => normalizeQuote(a.quote) === k)),
+  );
+  const featAfterExcluded = featAfterRefs.filter((r) => r.status === 'excluded');
+  let xRowNum = 0;
+
+  // Direction 1: previously included Deliverable -> newly excluded Features & Logic
+  // Prefer exact deliverable matches first so a broader phrase cannot steal the exclusion.
+  const delivBeforeOrdered = [...delivBeforeRefs].sort((a, b) => {
+    const aExact = featAfterExcluded.some(
+      (ex) => !featExactKeys.has(normalizeQuote(ex.quote)) && termKeys(ex.quote).includes(normalizeQuote(a.quote)),
+    );
+    const bExact = featAfterExcluded.some(
+      (ex) => !featExactKeys.has(normalizeQuote(ex.quote)) && termKeys(ex.quote).includes(normalizeQuote(b.quote)),
+    );
+    return Number(bExact) - Number(aExact);
+  });
+  for (const b of delivBeforeOrdered) {
+    const bKey = normalizeQuote(b.quote);
+    if (b.status === 'excluded' || delivExactKeys.has(bKey)) continue;
+    const bTerms = termKeys(b.quote);
+    if (!bTerms.length) continue;
+    const matchedEx = featAfterExcluded.find((ex) => {
+      const exKey = normalizeQuote(ex.quote);
+      if (featExactKeys.has(exKey) || consumedFeatAfter.has(exKey)) return false;
+      const exTerms = termKeys(ex.quote);
+      return isSpecificCrossCategoryMatch(bKey, bTerms, exTerms);
+    });
+    if (!matchedEx) continue;
+    consumedDelivBefore.add(bKey);
+    consumedFeatAfter.add(normalizeQuote(matchedEx.quote));
+    xRowNum += 1;
+    items.push({
+      id: `diff-x-${xRowNum}`,
+      category: 'Deliverable',
+      label: labels[categories.indexOf('Deliverable')],
+      kind: 'removed',
+      beforeQuotes: [b],
+      afterQuotes: [matchedEx],
+      beforeExcerpt: excerptAround(originalResult.originalRequest, b.span),
+      afterExcerpt: excerptAround(cleanedRevision, matchedEx.span),
+      summary: `Removed from scope in revision (“${b.quote}” → “${matchedEx.quote}”).`,
+    });
+  }
+
+  // Direction 2: previously excluded Features & Logic -> newly included Deliverable
+  for (const ex of featBeforeRefs) {
+    const exKey = normalizeQuote(ex.quote);
+    if (ex.status !== 'excluded' || featExactKeys.has(exKey)) continue;
+    const exTerms = termKeys(ex.quote);
+    if (!exTerms.length) continue;
+    const matchedDelivs = delivAfterRefs.filter((a) => {
+      const aKey = normalizeQuote(a.quote);
+      return (
+        a.status !== 'excluded' &&
+        !delivExactKeys.has(aKey) &&
+        !consumedDelivAfter.has(aKey) &&
+        isSpecificCrossCategoryMatch(aKey, termKeys(a.quote), exTerms)
+      );
+    });
+    if (!matchedDelivs.length) continue;
+    consumedFeatBefore.add(exKey);
+    for (const a of matchedDelivs) consumedDelivAfter.add(normalizeQuote(a.quote));
+    xRowNum += 1;
+    const hasConfirmed = matchedDelivs.some((a) => a.status === 'confirmed');
+    items.push({
+      id: `diff-x-${xRowNum}`,
+      category: 'Deliverable',
+      label: labels[categories.indexOf('Deliverable')],
+      kind: 'changed',
+      beforeQuotes: [ex],
+      afterQuotes: matchedDelivs,
+      beforeExcerpt: excerptAround(originalResult.originalRequest, ex.span),
+      afterExcerpt: excerptAround(cleanedRevision, matchedDelivs[0].span),
+      summary: `Conflict: previously excluded (“${ex.quote}”), now ${hasConfirmed ? 'included' : 'mentioned'} in revision (“${matchedDelivs.map((a) => a.quote).join('”, “')}”). Confirm which applies.`,
+    });
+  }
 
   categories.forEach((category, idx) => {
     const label = labels[idx];
@@ -135,65 +290,186 @@ export function compareScopes(
       for (const r of beforeRefs) beforeMap.set(normalizeQuote(r.quote), r);
       for (const r of afterRefs) afterMap.set(normalizeQuote(r.quote), r);
 
-      const allKeys = new Set([...beforeMap.keys(), ...afterMap.keys()]);
+      const consumedBefore = new Set<string>(
+        category === 'Deliverable' ? consumedDelivBefore : [],
+      );
+      const consumedAfter = new Set<string>(
+        category === 'Deliverable'
+          ? consumedDelivAfter
+          : category === 'Features & Logic'
+            ? consumedFeatAfter
+            : [],
+      );
+      const xConsumedBefore =
+        category === 'Features & Logic' ? consumedFeatBefore : new Set<string>();
       let rowNum = 0;
 
-      for (const key of allKeys) {
-        const b = beforeMap.get(key);
+      // Pass 1: exact normalized quote matches (ignores punctuation/casing-only differences)
+      for (const [key, b] of beforeMap) {
+        if (consumedBefore.has(key)) continue;
         const a = afterMap.get(key);
+        if (!a || consumedAfter.has(key)) continue;
+        consumedBefore.add(key);
+        consumedAfter.add(key);
         rowNum += 1;
+        const statusChanged = b.status !== a.status;
+        items.push({
+          id: `diff-${idx}-${rowNum}`,
+          category,
+          label,
+          kind: statusChanged ? 'changed' : 'unchanged',
+          beforeQuotes: [b],
+          afterQuotes: [a],
+          beforeExcerpt: excerptAround(originalResult.originalRequest, b.span),
+          afterExcerpt: excerptAround(cleanedRevision, a.span),
+          summary: statusChanged
+            ? `Status changed for “${a.quote}”: ${b.status} → ${a.status}.`
+            : `Kept unchanged: “${a.quote}” (${a.status}).`,
+        });
+      }
 
-        if (!b && a) {
-          const isNewlyExcluded = a.status === 'excluded';
-          if (isNewlyExcluded && (key.match(featureNames) ?? []).some(name => beforeMap.has(name) && !afterMap.has(name))) continue;
+      // Pass 2: inclusion <-> exclusion matches (single row preserving both excerpts)
+      for (const [bKey, b] of beforeMap) {
+        if (consumedBefore.has(bKey)) continue;
+        if (b.status === 'excluded') {
+          const bTerms = termKeys(b.quote);
+          if (!bTerms.length) continue;
+          const matchedInclusions = [...afterMap.entries()].filter(
+            ([aKey, a]) =>
+              !consumedAfter.has(aKey) &&
+              a.status !== 'excluded' &&
+              termKeys(a.quote).some((t) => bTerms.includes(t)),
+          );
+          if (!matchedInclusions.length) continue;
+          consumedBefore.add(bKey);
+          for (const [aKey] of matchedInclusions) consumedAfter.add(aKey);
+          rowNum += 1;
+          const afterMatched = matchedInclusions.map(([, a]) => a);
+          const hasConfirmed = afterMatched.some((a) => a.status === 'confirmed');
           items.push({
             id: `diff-${idx}-${rowNum}`,
             category,
             label,
-            kind: isNewlyExcluded ? 'removed' : 'added',
-            beforeQuotes: [],
-            afterQuotes: [a],
-            afterExcerpt: excerptAround(cleanedRevision, a.span),
-            summary: isNewlyExcluded
-              ? `Explicitly excluded in revision: “${a.quote}”.`
-              : `Added in revision (${a.status}): “${a.quote}”.`,
+            kind: 'changed',
+            beforeQuotes: [b],
+            afterQuotes: afterMatched,
+            beforeExcerpt: excerptAround(originalResult.originalRequest, b.span),
+            afterExcerpt: excerptAround(cleanedRevision, afterMatched[0].span),
+            summary: `Conflict: previously excluded (“${b.quote}”), now ${hasConfirmed ? 'included' : 'mentioned'} in revision (“${afterMatched.map((a) => a.quote).join('”, “')}”). Confirm which applies.`,
           });
-        } else if (b && !a) {
-          // Check if the item was moved into an explicit exclusion phrase in the revision
-          const matchedExclusion = afterExcluded.find((ex) =>
-            (normalizeQuote(ex.quote).match(featureNames) ?? []).some(name => name === key),
-          );
+        } else {
+          const bTerms = termKeys(b.quote);
+          const matchedExEntry = afterExcluded.find((ex) => {
+            const exTerms = termKeys(ex.quote);
+            return exTerms.some((t) => t === bKey || bTerms.includes(t));
+          });
+          if (!matchedExEntry) continue;
+          consumedBefore.add(bKey);
+          consumedAfter.add(normalizeQuote(matchedExEntry.quote));
+          rowNum += 1;
           items.push({
             id: `diff-${idx}-${rowNum}`,
             category,
             label,
             kind: 'removed',
             beforeQuotes: [b],
-            afterQuotes: matchedExclusion ? [matchedExclusion] : [],
+            afterQuotes: [matchedExEntry],
             beforeExcerpt: excerptAround(originalResult.originalRequest, b.span),
-            afterExcerpt: matchedExclusion
-              ? excerptAround(cleanedRevision, matchedExclusion.span)
-              : undefined,
-            summary: matchedExclusion
-              ? `Removed from scope in revision (“${b.quote}” → “${matchedExclusion.quote}”).`
-              : `Removed from revision: “${b.quote}” no longer appears.`,
+            afterExcerpt: excerptAround(cleanedRevision, matchedExEntry.span),
+            summary: `Removed from scope in revision (“${b.quote}” → “${matchedExEntry.quote}”).`,
           });
-        } else if (b && a) {
-          const statusChanged = b.status !== a.status;
+        }
+      }
+
+      // Pass 3: reconcile extraction granularity mismatches & refined Deliverable wording
+      for (const [bKey, b] of beforeMap) {
+        if (consumedBefore.has(bKey)) continue;
+        // 3a: identical phrase still present in the opposite text (e.g. model "bakery website" vs local "website")
+        const granMatch = [...afterMap.entries()].find(([aKey, a]) => {
+          if (consumedAfter.has(aKey) || a.status !== b.status) return false;
+          const bInA = isWordSubset(bKey, aKey);
+          const aInB = isWordSubset(aKey, bKey);
+          if (!bInA && !aInB) return false;
+          if (aInB) return containsUnnegatedPhrase(cleanedRevision, b.quote, b.status);
+          return containsUnnegatedPhrase(originalResult.originalRequest, a.quote, a.status);
+        });
+        if (granMatch) {
+          const [aKey, a] = granMatch;
+          consumedBefore.add(bKey);
+          consumedAfter.add(aKey);
+          rowNum += 1;
+          const canonical = b.quote.length >= a.quote.length ? b.quote : a.quote;
           items.push({
             id: `diff-${idx}-${rowNum}`,
             category,
             label,
-            kind: statusChanged ? 'changed' : 'unchanged',
+            kind: 'unchanged',
             beforeQuotes: [b],
             afterQuotes: [a],
             beforeExcerpt: excerptAround(originalResult.originalRequest, b.span),
             afterExcerpt: excerptAround(cleanedRevision, a.span),
-            summary: statusChanged
-              ? `Status changed for “${a.quote}”: ${b.status} → ${a.status}.`
-              : `Kept unchanged: “${a.quote}” (${a.status}).`,
+            summary: `Kept unchanged: “${canonical}” (${a.status}).`,
           });
+          continue;
         }
+        // 3b: within Deliverable, pair modified/narrowed quotes sharing a meaningful word into one 'changed' row
+        if (category === 'Deliverable') {
+          const bWords = new Set(contentWords(bKey));
+          const refined = [...afterMap.entries()].find(([aKey, a]) => {
+            if (consumedAfter.has(aKey) || a.status !== b.status) return false;
+            return contentWords(aKey).some((w) => bWords.has(w));
+          });
+          if (refined) {
+            const [aKey, a] = refined;
+            consumedBefore.add(bKey);
+            consumedAfter.add(aKey);
+            rowNum += 1;
+            items.push({
+              id: `diff-${idx}-${rowNum}`,
+              category,
+              label,
+              kind: 'changed',
+              beforeQuotes: [b],
+              afterQuotes: [a],
+              beforeExcerpt: excerptAround(originalResult.originalRequest, b.span),
+              afterExcerpt: excerptAround(cleanedRevision, a.span),
+              summary: `Changed from “${b.quote}” to “${a.quote}”.`,
+            });
+          }
+        }
+      }
+
+      // Pass 4: remaining unmatched items
+      for (const [bKey, b] of beforeMap) {
+        if (consumedBefore.has(bKey) || xConsumedBefore.has(bKey)) continue;
+        rowNum += 1;
+        items.push({
+          id: `diff-${idx}-${rowNum}`,
+          category,
+          label,
+          kind: 'removed',
+          beforeQuotes: [b],
+          afterQuotes: [],
+          beforeExcerpt: excerptAround(originalResult.originalRequest, b.span),
+          summary: `Removed from revision: “${b.quote}” no longer appears.`,
+        });
+      }
+      for (const [aKey, a] of afterMap) {
+        if (consumedAfter.has(aKey)) continue;
+        const isNewlyExcluded = a.status === 'excluded';
+        rowNum += 1;
+        items.push({
+          id: `diff-${idx}-${rowNum}`,
+          category,
+          label,
+          kind: isNewlyExcluded ? 'removed' : 'added',
+          beforeQuotes: [],
+          afterQuotes: [a],
+          afterExcerpt: excerptAround(cleanedRevision, a.span),
+          summary: isNewlyExcluded
+            ? `Explicitly excluded in revision: “${a.quote}”.`
+            : `Added in revision (${a.status}): “${a.quote}”.`,
+        });
       }
       return;
     }
@@ -287,8 +563,12 @@ export function scopeRisks(diff: ScopeComparisonResult): string[] {
   const extra = changes.flatMap(i => {
     if (!['Deliverable', 'Technical Constraint', 'Features & Logic', 'Pages & Scope'].includes(i.category)) return [];
     return i.afterQuotes.filter(a => a.status === 'confirmed' &&
-      !i.beforeQuotes.some(b => b.status === 'confirmed' && normalizeQuote(b.quote) === normalizeQuote(a.quote)));
+      !i.beforeQuotes.some(b => b.status === 'confirmed' &&
+        (normalizeQuote(b.quote) === normalizeQuote(a.quote) || isWordSubset(a.quote, b.quote))));
   });
+  if (changes.some(i => i.kind === 'changed' && i.beforeQuotes.some(q => q.status === 'excluded') && i.afterQuotes.some(q => q.status === 'confirmed'))) {
+    risks.push('Previously excluded work is now requested. Confirm the scope change, effort and approval before proceeding.');
+  }
   if (extra.length && risks.some(r => r.startsWith('Launch moves'))) {
     risks.push('Additional work and a shorter schedule overlap. Agree on a trade-off before committing.');
   }
